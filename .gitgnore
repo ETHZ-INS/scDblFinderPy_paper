@@ -1,0 +1,6 @@
+benchmarking/datasets/*.rds
+benchmarking/datasets/*.h5ad
+benchmarking/percell_scores/
+__pycache__
+.snakemake
+monitoring/benchmarks/
