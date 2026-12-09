@@ -12,16 +12,16 @@ suppressMessages({
 
 cat("Loading per-cell doublet scores...\n")
 
-r_pc <- read.csv("benchmark_percell_scores_R.csv")
+r_pc <- read.csv("percell_scores/benchmark_percell_scores_R.csv")
 
-py_cpu_pc <- read.csv("python_percell_scores_CPU.csv")
+py_cpu_pc <- read.csv("percell_scores/scDblFinderPy_percell_scores_CPU.csv")
 py_cpu_pc$method <- paste0(py_cpu_pc$method, " (CPU)")
-py_gpu_pc <- read.csv("python_percell_scores_GPU.csv")
+py_gpu_pc <- read.csv("percell_scores/scDblFinderPy_percell_scores_GPU.csv")
 py_gpu_pc$method <- paste0(py_gpu_pc$method, " (GPU)")
 
-scrublet_pc <- read.csv("scrublet_percell_scores.csv")
-vaeda_pc <- read.csv("vaeda_percell_scores.csv")
-py_scdblfinder_pc <- read.csv("py_scdblfinder_percell_scores.csv")
+scrublet_pc <- read.csv("percell_scores/scrublet_percell_scores.csv")
+vaeda_pc <- read.csv("percell_scores/vaeda_percell_scores.csv")
+py_scdblfinder_pc <- read.csv("percell_scores/py_scdblfinder_percell_scores.csv")
 
 pc <- rbind(r_pc, py_cpu_pc, py_gpu_pc, scrublet_pc, vaeda_pc, py_scdblfinder_pc)
 pc$seed <- as.integer(pc$seed)
@@ -61,11 +61,12 @@ for (key in split(pc, list(pc$dataset, pc$method), drop=TRUE)) {
 }
 summary_df <- do.call(rbind, results)
 
-out_csv <- "averaging_gain_summary.csv"
+dir.create("results", showWarnings=FALSE)
+out_csv <- file.path("results", "averaging_gain_summary.csv")
 write.csv(summary_df, out_csv, row.names=FALSE)
 cat("Saved per-(dataset, method) comparison to", out_csv, "\n")
 
-summary_df <- read.csv("averaging_gain_summary.csv")
+summary_df <- read.csv(out_csv)
 summary_df$method <- gsub("scDblFinder.Py","scDblFinderPy", summary_df$method, fixed=TRUE)
 summary_df$method <- gsub("pyscDblFinder","pyscDblFinder.random", summary_df$method, fixed=TRUE)
 
@@ -92,5 +93,6 @@ p2 <- ggplot(summary_df, aes(avg_of_seed_AUPRCs, AUPRC_of_avg_score)) +
   theme_minimal() +
   theme(legend.position="right")
 
-ggsave("benchmark_averaging_gain.pdf", p1, width=8, height=4, dpi=300)
-cat("Saved plot to benchmark_averaging_gain.pdf\n")
+dir.create("figures", showWarnings=FALSE)
+ggsave("figures/benchmark_averaging_gain.pdf", p1, width=8, height=4, dpi=300)
+cat("Saved plot to figures/benchmark_averaging_gain.pdf\n")

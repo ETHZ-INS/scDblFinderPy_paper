@@ -6,7 +6,7 @@ For the `scDblFinderPy` package itself, visit the package's [github page](https:
 
 ## Reproducing the Python benchmark
 
-`benchmarking/run_python_benchmark.py` runs `scDblFinderPy` (in both
+`benchmarking/run_scDblFinderPy_benchmark.py` runs `scDblFinderPy` (in both
 clustered and random mode) over each benchmark dataset, on 3 seeds by
 default (`42, 0, 1` — pass `--seeds 1,2,3` to change them), and reports
 AUPRC/AUROC/runtime per seed, matching the metrics used in the scDblFinder
@@ -43,7 +43,7 @@ unzip real_datasets.zip
 ```
 
 The datasets ship as `.rds`; they need converting to `.h5ad` (which
-`run_python_benchmark.py` reads) with the provided `convert_rds_to_h5ad.R`.
+`run_scDblFinderPy_benchmark.py` reads) with the provided `convert_rds_to_h5ad.R`.
 The Snakemake pipeline below does this automatically (rule
 `convert_datasets`, in the pinned R environment) whenever the `.h5ad` files
 are missing. To do it by hand instead, run the script with the `Rscript` of
@@ -62,29 +62,29 @@ environment active:
 
 ```bash
 cd ..   # back in benchmarking/
-python run_python_benchmark.py
+python run_scDblFinderPy_benchmark.py
 ```
 
 Pass `--gpu` to run with GPU acceleration (requires the conda/RAPIDS setup
 from step 1):
 
 ```bash
-python run_python_benchmark.py --gpu
+python run_scDblFinderPy_benchmark.py --gpu
 ```
 
 Pass `--seeds` to change which seeds are run (default `42,0,1`):
 
 ```bash
-python run_python_benchmark.py --seeds 1,2,3
+python run_scDblFinderPy_benchmark.py --seeds 1,2,3
 ```
 
 For each `.h5ad` file in `benchmarking/datasets` and each seed, this
 evaluates both clustered mode (`scDblFinder.Py.clusters`) and random mode
 (`scDblFinder.Py.random`), and writes the resulting AUPRC/AUROC/runtime for
 every dataset/method/seed row to
-`benchmarking/python_benchmark_metrics_CPU.csv` (or `_GPU.csv` with
+`benchmarking/results/scDblFinderPy_benchmark_metrics_CPU.csv` (or `_GPU.csv` with
 `--gpu`), plus every individual cell's doublet score to
-`benchmarking/python_percell_scores_CPU.csv` (or `_GPU.csv`).
+`benchmarking/percell_scores/scDblFinderPy_percell_scores_CPU.csv` (or `_GPU.csv`).
 
 ### 4. Rerun the other benchmarked methods
 
@@ -94,10 +94,10 @@ it needs their results on disk too. Each has its own script, and each also
 runs 3 seeds by default (`--seeds` to override, same as step 3):
 
 ```bash
-/path/to/scrublet_pyscdbl_env/bin/python run_scrublet_benchmark.py --seeds 42,0,1        # -> scrublet_benchmark_metrics.csv + scrublet_percell_scores.csv
-/path/to/vaeda_env/bin/python run_vaeda_benchmark.py --seeds 42,0,1                      # -> vaeda_benchmark_metrics.csv + vaeda_percell_scores.csv
-/path/to/scrublet_pyscdbl_env/bin/python run_py_scdblfinder_benchmark.py --seeds 42,0,1  # -> py_scdblfinder_benchmark_metrics.csv + py_scdblfinder_percell_scores.csv
-/path/to/r_benchmark_env/bin/Rscript run_r_benchmark.R --all --seeds 42,0,1             # -> benchmark.results_R.rds + benchmark.percell_scores_R.rds (all R-native methods)
+/path/to/scrublet_pyscdbl_env/bin/python run_scrublet_benchmark.py --seeds 42,0,1        # -> results/scrublet_benchmark_metrics.csv + percell_scores/scrublet_percell_scores.csv
+/path/to/vaeda_env/bin/python run_vaeda_benchmark.py --seeds 42,0,1                      # -> results/vaeda_benchmark_metrics.csv + percell_scores/vaeda_percell_scores.csv
+/path/to/scrublet_pyscdbl_env/bin/python run_py_scdblfinder_benchmark.py --seeds 42,0,1  # -> results/py_scdblfinder_benchmark_metrics.csv + percell_scores/py_scdblfinder_percell_scores.csv
+/path/to/r_benchmark_env/bin/Rscript run_R_benchmark.R --all --seeds 42,0,1             # -> results/benchmark.results_R.rds + percell_scores/benchmark.percell_scores_R.rds (all R-native methods)
 ```
 
 Each of these runs in its own pinned environment, separate from the
@@ -111,11 +111,11 @@ seeded via `set.seed()` (and, for DoubletFinder's Seurat steps, the
 `seed.use`/`random.seed` arguments those functions default to fixed
 constants for) so its 3 runs actually differ.
 
-`run_r_benchmark.R` writes `benchmark.results_R.rds` (and
-`benchmark.percell_scores_R.rds` for per-cell scores) and reads both back
+`run_R_benchmark.R` writes `results/benchmark.results_R.rds` (and
+`percell_scores/benchmark.percell_scores_R.rds` for per-cell scores) and reads both back
 on its next run to carry forward whatever it isn't asked to recompute, so
 **the very first time you run it, pass `--all`** so every method has a
-real value in there; after that, `Rscript run_r_benchmark.R` (no
+real value in there; after that, `Rscript run_R_benchmark.R` (no
 arguments) reruns just `DoubletFinder` and keeps the rest as they were,
 or pass a comma-separated list (e.g. `bcds,cxds`) to refresh a different
 subset. See "Rerunning the other R-native methods" under the Snakemake
@@ -124,11 +124,12 @@ section below for more on this.
 ### 5. (Optional) Regenerate the comparison figures
 
 `benchmarking/plot_benchmark.R` merges all of the above - both
-`python_benchmark_metrics_CPU.csv` and `_GPU.csv` from step 3/4 (labelled
+`results/scDblFinderPy_benchmark_metrics_CPU.csv` and `_GPU.csv` from step 3/4 (labelled
 `scDblFinder.Py.clusters/.random (CPU)` and `(GPU)` respectively so they
 appear as separate rows), `scrublet_benchmark_metrics.csv`,
 `vaeda_benchmark_metrics.csv`, `py_scdblfinder_benchmark_metrics.csv`, plus
-`benchmark.results_R.rds` - and produces two figures:
+`benchmark.results_R.rds` (all under `benchmarking/results/`) - and produces
+two figures in `benchmarking/figures/`:
 
 ```bash
 /path/to/r_benchmark_env/bin/Rscript plot_benchmark.R
@@ -155,8 +156,8 @@ from running a method multiple times and averaging, per (dataset, method):
 /path/to/r_benchmark_env/bin/Rscript analyze_averaging_gain.R
 ```
 
-Produces `averaging_gain_summary.csv` (one row per dataset/method with both
-numbers and their difference) and `benchmark_averaging_gain.pdf` (a
+Produces `results/averaging_gain_summary.csv` (one row per dataset/method with both
+numbers and their difference) and `figures/benchmark_averaging_gain.pdf` (a
 scatter of the same two numbers against the parity line, with a paired
 Wilcoxon test printed to the console and in the plot subtitle).
 
@@ -196,7 +197,7 @@ software the published results were produced with:
 
 | Environment | Used by | What's pinned |
 | --- | --- | --- |
-| `r_benchmark.yaml` + `r_benchmark.renv.lock` | `run_r_benchmark.R`, `plot_benchmark.R`, `analyze_averaging_gain.R`, `convert_rds_to_h5ad.R` | R 4.6.1 and its compilers via conda; every R package (CRAN from a dated Posit Package Manager snapshot, Bioconductor 3.23, and `scDblFinder` / `DoubletFinder` at specific GitHub commits) via the renv lockfile |
+| `r_benchmark.yaml` + `r_benchmark.renv.lock` | `run_R_benchmark.R`, `plot_benchmark.R`, `analyze_averaging_gain.R`, `convert_rds_to_h5ad.R` | R 4.6.1 and its compilers via conda; every R package (CRAN from a dated Posit Package Manager snapshot, Bioconductor 3.23, and `scDblFinder` / `DoubletFinder` at specific GitHub commits) via the renv lockfile |
 | `scrublet_pyscdbl.yaml` | `run_scrublet_benchmark.py`, `run_py_scdblfinder_benchmark.py` | Python 3.13, `scanpy[scrublet]` 1.12.4 (Scrublet is `sc.pp.scrublet`), `pyscdblfinder` 0.3.0, plus every dependency |
 | `vaeda.yaml` | `run_vaeda_benchmark.py` | Python 3.8, TensorFlow 2.8, plus every dependency; `vaeda` 0.0.30 itself comes from TestPyPI via `vaeda.post-deploy.sh` (installed with `--no-deps`, so nothing else is ever pulled from TestPyPI) |
 
@@ -285,7 +286,7 @@ Useful variations:
 
 ```bash
 snakemake -n --use-conda                                    # dry run: show what would execute
-snakemake --cores 1 --use-conda benchmarking/benchmark.pdf   # build just the main figure
+snakemake --cores 1 --use-conda benchmarking/figures/benchmark.pdf   # build just the main figure
 snakemake --cores 1 --use-conda --config seeds=1,2,3         # use different seeds (default: 42,0,1)
 snakemake --cores 1 --use-conda --conda-create-envs-only     # just build the pinned envs
 ```
@@ -313,8 +314,8 @@ harmless otherwise. The whole run takes many hours, so start it inside
 
 #### Rerunning the other R-native methods
 
-`benchmarking/benchmark.results_R.rds` is self-perpetuating: each run of
-`run_r_benchmark.R` reads whatever it last wrote and carries forward any
+`benchmarking/results/benchmark.results_R.rds` is self-perpetuating: each run of
+`run_R_benchmark.R` reads whatever it last wrote and carries forward any
 method it isn't asked to recompute this time (`Chord` is always dropped
 as unmaintained, and `Scrublet`/`Vaeda` always come from their own Python
 reruns rather than this file). **The first time you build it, use
@@ -329,38 +330,39 @@ snakemake --cores 1 --use-conda --config rerun_methods=bcds,cxds     # later: re
 
 ### What it produces
 
-- `benchmarking/python_benchmark_metrics_CPU.csv` / `_GPU.csv` — scDblFinderPy
+- `benchmarking/results/scDblFinderPy_benchmark_metrics_CPU.csv` / `_GPU.csv` — scDblFinderPy
   (clustered + random mode) results across the 3 seeds, same as the manual
   steps.
-- `benchmarking/python_percell_scores_CPU.csv` / `_GPU.csv` — every cell's
+- `benchmarking/percell_scores/scDblFinderPy_percell_scores_CPU.csv` / `_GPU.csv` — every cell's
   individual doublet score for each of the 3 seeds.
-- `benchmarking/scrublet_benchmark_metrics.csv` /
-  `scrublet_percell_scores.csv` — Scrublet, rerun fresh via
+- `benchmarking/results/scrublet_benchmark_metrics.csv` /
+  `benchmarking/percell_scores/scrublet_percell_scores.csv` — Scrublet, rerun fresh via
   `benchmarking/run_scrublet_benchmark.py`.
-- `benchmarking/vaeda_benchmark_metrics.csv` / `vaeda_percell_scores.csv` —
+- `benchmarking/results/vaeda_benchmark_metrics.csv` /
+  `benchmarking/percell_scores/vaeda_percell_scores.csv` —
   Vaeda, rerun fresh via `benchmarking/run_vaeda_benchmark.py` in its own
   pinned env.
-- `benchmarking/py_scdblfinder_benchmark_metrics.csv` /
-  `py_scdblfinder_percell_scores.csv` — `pyscdblfinder`, rerun fresh via
+- `benchmarking/results/py_scdblfinder_benchmark_metrics.csv` /
+  `benchmarking/percell_scores/py_scdblfinder_percell_scores.csv` — `pyscdblfinder`, rerun fresh via
   `benchmarking/run_py_scdblfinder_benchmark.py`.
-- `benchmarking/benchmark.results_R.rds` /
-  `benchmarking/benchmark.percell_scores_R.rds` (+
-  `benchmark_percell_scores_R.csv` export) — DoubletFinder rerun fresh
+- `benchmarking/results/benchmark.results_R.rds` /
+  `benchmarking/percell_scores/benchmark.percell_scores_R.rds` (+
+  `benchmarking/percell_scores/benchmark_percell_scores_R.csv` export) — DoubletFinder rerun fresh
   (plus any other methods requested via `rerun_methods`) via
-  `benchmarking/run_r_benchmark.R`, merged with whatever this same file
+  `benchmarking/run_R_benchmark.R`, merged with whatever this same file
   already had for the methods that weren't rerun this time (see "Rerunning
   the other R-native methods" above — the very first run needs
   `rerun_methods=all`).
-- `benchmarking/benchmark.pdf` — the main comparison figure, combining all
+- `benchmarking/figures/benchmark.pdf` — the main comparison figure, combining all
   of the above via `plot_benchmark.R`, with every method's AUPRC/AUROC/
   elapsed averaged across its 3 seeds first (Python CPU and GPU results
   shown as separate rows alongside every other method).
-- `benchmarking/benchmark_implementation_comparison.pdf` — per-seed AUPRC
+- `benchmarking/figures/benchmark_implementation_comparison.pdf` — per-seed AUPRC
   scatter directly comparing `scDblFinderPy` (CPU and GPU) against
   `pyscdblfinder`, the other independent Python reimplementation of
   scDblFinder.
-- `benchmarking/averaging_gain_summary.csv` and
-  `benchmarking/benchmark_averaging_gain.pdf` — per (dataset, method)
+- `benchmarking/results/averaging_gain_summary.csv` and
+  `benchmarking/figures/benchmark_averaging_gain.pdf` — per (dataset, method)
   comparison of the AUPRC from cell-wise-averaging the score across the 3
   seeds vs. the average of the 3 seeds' individual AUPRCs, via
   `benchmarking/analyze_averaging_gain.R`.

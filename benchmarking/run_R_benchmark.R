@@ -11,10 +11,10 @@ ALL_METHODS <- c("scDblFinder.clusters", "scDblFinder.random",
                   "DoubletFinder")
 
 # Args:
-#   Rscript run_r_benchmark.R                                  # DoubletFinder only, seeds 42,0,1 (default)
-#   Rscript run_r_benchmark.R --all                             # every method, seeds 42,0,1
-#   Rscript run_r_benchmark.R bcds,cxds,hybrid                  # comma-separated subset
-#   Rscript run_r_benchmark.R --all --seeds 42,0,1              # explicit seeds
+#   Rscript run_R_benchmark.R                                  # DoubletFinder only, seeds 42,0,1 (default)
+#   Rscript run_R_benchmark.R --all                             # every method, seeds 42,0,1
+#   Rscript run_R_benchmark.R bcds,cxds,hybrid                  # comma-separated subset
+#   Rscript run_R_benchmark.R --all --seeds 42,0,1              # explicit seeds
 # --seeds (if present) is stripped out before the methods-selection arg is parsed.
 args <- commandArgs(trailingOnly=TRUE)
 seeds_idx <- which(args == "--seeds")
@@ -50,8 +50,11 @@ cat("Seeds:", paste(SEEDS, collapse=", "), "\n")
 # per (dataset, method, seed, cell) - this is what lets a later analysis ask
 # whether cell-wise averaging the score across the 3 seeds beats the average
 # of the 3 seeds' individual AUPRCs (Pierre-Luc's question).
-result_file <- "benchmark.results_R.rds"
-percell_file <- "benchmark.percell_scores_R.rds"
+dir.create("results", showWarnings=FALSE)
+dir.create("percell_scores", showWarnings=FALSE)
+result_file <- file.path("results", "benchmark.results_R.rds")
+percell_file <- file.path("percell_scores", "benchmark.percell_scores_R.rds")
+percell_csv <- file.path("percell_scores", "benchmark_percell_scores_R.csv")
 
 empty_results <- data.frame(dataset=character(), method=character(), seed=integer(),
                              AUPRC=numeric(), AUROC=numeric(), elapsed=numeric())
@@ -227,6 +230,6 @@ p <- rbind(kept_percell, new_percell_rows)
 
 saveRDS(e, result_file)
 saveRDS(p, percell_file)
-write.csv(p, "benchmark_percell_scores_R.csv", row.names=FALSE)
+write.csv(p, percell_csv, row.names=FALSE)
 cat("Saved R-package benchmark results to", result_file, "\n")
-cat("Saved per-cell doublet scores to", percell_file, "and benchmark_percell_scores_R.csv\n")
+cat("Saved per-cell doublet scores to", percell_file, "and", percell_csv, "\n")

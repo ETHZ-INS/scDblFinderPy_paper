@@ -4,20 +4,20 @@ library(reshape2)
 library(patchwork)
 
 cat("Loading R-package benchmark results...\n")
-e <- readRDS("benchmark.results_R.rds")
+e <- readRDS("results/benchmark.results_R.rds")
 
 cat("Loading Python package performance (CPU + GPU)...\n")
 # Both CSVs use the same method names (scDblFinder.Py.clusters/.random), so
 # tag each with its device before combining - otherwise the CPU and GPU rows
 # for the same method would collide into a single row in the plot below.
-py_cpu_res <- read.csv("python_benchmark_metrics_CPU.csv")
+py_cpu_res <- read.csv("results/scDblFinderPy_benchmark_metrics_CPU.csv")
 py_cpu_res$method <- paste0(py_cpu_res$method, " (CPU)")
-py_gpu_res <- read.csv("python_benchmark_metrics_GPU.csv")
+py_gpu_res <- read.csv("results/scDblFinderPy_benchmark_metrics_GPU.csv")
 py_gpu_res$method <- paste0(py_gpu_res$method, " (GPU)")
 
-scrublet_res <- read.csv("scrublet_benchmark_metrics.csv")
-vaeda_res <- read.csv("vaeda_benchmark_metrics.csv")
-py_scdblfinder_res <- read.csv("py_scdblfinder_benchmark_metrics.csv")
+scrublet_res <- read.csv("results/scrublet_benchmark_metrics.csv")
+vaeda_res <- read.csv("results/vaeda_benchmark_metrics.csv")
+py_scdblfinder_res <- read.csv("results/py_scdblfinder_benchmark_metrics.csv")
 py_res <- rbind(py_cpu_res, py_gpu_res, scrublet_res, vaeda_res, py_scdblfinder_res)
 # Rename columns if needed to match e
 # e has: dataset, method, seed, AUPRC, AUROC, elapsed
@@ -33,8 +33,8 @@ e$AUPRC <- as.numeric(e$AUPRC)
 e$AUROC <- as.numeric(e$AUROC)
 e$elapsed <- as.numeric(e$elapsed)
 
-# Every method here is run on 3 seeds (see run_r_benchmark.R / run_python_
-# benchmark.py etc.). Keep the full per-seed table around for the separate
+# Every method here is run on 3 seeds (see run_R_benchmark.R /
+# run_scDblFinderPy_benchmark.py etc.). Keep the full per-seed table around for the separate
 # implementation-comparison figure below, but the main figure below
 # summarises across seeds first, i.e. it plots the *average* AUPRC/AUROC
 # per (dataset, method) - matching Pierre-Luc's request that the main
@@ -99,7 +99,8 @@ p2 <- ggplot(e, aes(elapsed, method)) + geom_col(fill="darkblue") + theme_minima
 
 pp <- p2 + p1 + plot_layout(widths=c(1,5))
 
-ggsave("benchmark.pdf", pp, width=11, height=6, dpi=300)
+dir.create("figures", showWarnings=FALSE)
+ggsave("figures/benchmark.pdf", pp, width=11, height=6, dpi=300)
 #ggsave("benchmark_AUPRC_fig.png", pp, width=12, height=6.5, dpi=300)
 cat("Main (seed-averaged) plot generated successfully!\n")
 
@@ -143,5 +144,5 @@ p3 <- ggplot(cmp, aes(AUPRC_pyscDblFinder, AUPRC_scDblFinderPy, colour=dataset, 
   theme_minimal() +
   theme(legend.position="right")
 
-ggsave("benchmark_implementation_comparison.pdf", p3, width=10, height=5, dpi=300)
+ggsave("figures/benchmark_implementation_comparison.pdf", p3, width=10, height=5, dpi=300)
 cat("Implementation-comparison plot generated successfully!\n")

@@ -99,12 +99,16 @@ def main():
 
     df = pd.DataFrame(all_results)
     suffix = "GPU" if use_gpu else "CPU"
-    out_path = os.path.join(os.path.dirname(__file__), f"python_benchmark_metrics_{suffix}.csv")
+    results_dir = os.path.join(os.path.dirname(__file__), "results")
+    os.makedirs(results_dir, exist_ok=True)
+    out_path = os.path.join(results_dir, f"scDblFinderPy_benchmark_metrics_{suffix}.csv")
     df.to_csv(out_path, index=False)
     print(f"Saved python benchmark scores across all datasets to {out_path}")
 
     percell_df = pd.concat(all_percell, ignore_index=True)
-    percell_path = os.path.join(os.path.dirname(__file__), f"python_percell_scores_{suffix}.csv")
+    percell_dir = os.path.join(os.path.dirname(__file__), "percell_scores")
+    os.makedirs(percell_dir, exist_ok=True)
+    percell_path = os.path.join(percell_dir, f"scDblFinderPy_percell_scores_{suffix}.csv")
     percell_df.to_csv(percell_path, index=False)
     print(f"Saved per-cell doublet scores to {percell_path}")
 

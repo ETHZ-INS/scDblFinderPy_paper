@@ -1,4 +1,4 @@
-# R 4.6 toolchain for every R step of the pipeline (run_r_benchmark.R,
+# R 4.6 toolchain for every R step of the pipeline (run_R_benchmark.R,
 # plot_benchmark.R, analyze_averaging_gain.R, convert_rds_to_h5ad.R).
 #
 # conda only provides R itself plus the compilers/system libraries needed to

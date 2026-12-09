@@ -77,12 +77,16 @@ def main():
                 all_percell.append(pc)
 
     df = pd.DataFrame(all_results)
-    out_path = os.path.join(os.path.dirname(__file__), "py_scdblfinder_benchmark_metrics.csv")
+    results_dir = os.path.join(os.path.dirname(__file__), "results")
+    os.makedirs(results_dir, exist_ok=True)
+    out_path = os.path.join(results_dir, "py_scdblfinder_benchmark_metrics.csv")
     df.to_csv(out_path, index=False)
     print(f"Saved pyscDblFinder benchmark scores across all datasets to {out_path}")
 
     percell_df = pd.concat(all_percell, ignore_index=True)
-    percell_path = os.path.join(os.path.dirname(__file__), "py_scdblfinder_percell_scores.csv")
+    percell_dir = os.path.join(os.path.dirname(__file__), "percell_scores")
+    os.makedirs(percell_dir, exist_ok=True)
+    percell_path = os.path.join(percell_dir, "py_scdblfinder_percell_scores.csv")
     percell_df.to_csv(percell_path, index=False)
     print(f"Saved per-cell doublet scores to {percell_path}")
 
