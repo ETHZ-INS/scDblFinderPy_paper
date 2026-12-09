@@ -1,0 +1,273 @@
+"""
+Pipeline for reproducing the scDblFinderPy paper's Python benchmark, run
+once on CPU and once on GPU with resource usage tracked for each, and a
+single comparison figure that plots both alongside every other method.
+
+Lives in monitoring/ alongside gpu_monitor.py, but all rule paths are
+written relative to the repo root (scDblFinderPy_paper/), which the
+`workdir:` below pins to regardless of where you invoke `snakemake` from.
+
+Run everything (from either this directory or the repo root):
+    snakemake --cores 1 --use-conda -s monitoring/Snakefile   # from repo root
+    snakemake --cores 1 --use-conda                           # from monitoring/
+
+Every rule except the two scDblFinderPy ones runs in a pinned conda env
+defined under monitoring/envs/, which --use-conda builds automatically on
+first use. The scDblFinderPy rules (run_benchmark_cpu/gpu) instead use
+whichever environment is active when snakemake is invoked, since the GPU
+run needs a machine-specific RAPIDS install.
+
+The conda rules call $CONDA_PREFIX/bin/python and $CONDA_PREFIX/bin/Rscript
+explicitly rather than relying on PATH: conda activation swaps the env's
+bin/ in where the base env's entry sits on PATH rather than prepending it,
+so any interpreter placed ahead of that (e.g. another env's bin/ exported
+by an editor) would otherwise silently win.
+
+Run just one target (Snakemake figures out which upstream rules it needs):
+    snakemake --cores 1 --use-conda benchmarking/benchmark.pdf
+
+See a dry run (what would execute, without executing it):
+    snakemake -n --use-conda
+
+Every stochastic method is run once per seed (default 42,0,1); override with:
+    snakemake --cores 1 --use-conda --config seeds=42,0,1
+"""
+
+import glob
+import os
+from pathlib import Path
+
+# workflow.basedir is always this Snakefile's own directory (monitoring/),
+# no matter where `snakemake` is invoked from - so this pins all relative
+# paths below to the repo root reliably.
+workdir: str(Path(workflow.basedir).parent)
+
+# Every method is benchmarked on exactly one CPU core. Snakemake already sets
+# OMP/OpenBLAS/MKL/... thread counts to each rule's threads (1), but not the
+# pools below: numba (used by scanpy in scDblFinderPy and Scrublet) otherwise
+# spawns one thread per core, and TensorFlow (vaeda) its own intra/inter-op
+# pools. Set here, they reach every rule's shell without changing any rule's
+# code (so they don't by themselves trigger reruns).
+for var in ("NUMBA_NUM_THREADS", "TF_NUM_INTRAOP_THREADS", "TF_NUM_INTEROP_THREADS"):
+    os.environ[var] = "1"
+
+# update() is injected as a builtin by Snakemake >=8 (marks an output as
+# "don't delete before running, the rule reads its own prior output"). On
+# older Snakemake (e.g. the system /usr/bin/snakemake 6.x some machines
+# still have on PATH) it's never injected and referencing it below raises
+# NameError before the DAG is even built. Fall back to a no-op so the
+# Snakefile still parses - on old Snakemake the R output just loses the
+# carry-over behaviour described in run_r_benchmark below instead of
+# crashing outright.
+if "update" not in dir():
+    def update(path):
+        return path
+
+# Without --use-conda, $CONDA_PREFIX in the rules below would point at
+# whatever env snakemake was launched from, so fail early instead.
+try:
+    from snakemake.settings.types import DeploymentMethod
+except ImportError:  # Snakemake <8
+    pass
+else:
+    if DeploymentMethod.CONDA not in workflow.deployment_settings.deployment_method:
+        raise WorkflowError(
+            "Run this workflow with --use-conda: every rule except the "
+            "scDblFinderPy ones runs in a pinned env from monitoring/envs/."
+        )
+
+RDS_FILES = glob.glob("benchmarking/datasets/*.rds")
+H5AD_FILES = [f.replace(".rds", ".h5ad") for f in RDS_FILES]
+
+# Every stochastic method is run once per seed (Pierre-Luc: "I'd run
+# everything on 3 seeds"); override with --config seeds=42,0,1
+SEEDS = [int(s) for s in str(config.get("seeds", "42,0,1")).split(",")]
+SEEDS_ARG = ",".join(str(s) for s in SEEDS)
+
+
+rule all:
+    input:
+        "benchmarking/benchmark.pdf",
+        "benchmarking/benchmark_implementation_comparison.pdf",
+        "benchmarking/benchmark_averaging_gain.pdf",
+        "monitoring/benchmarks/run_benchmark_CPU.tsv",
+        "monitoring/benchmarks/run_benchmark_GPU.tsv",
+        "monitoring/benchmarks/gpu_usage_GPU.csv",
+        "monitoring/benchmarks/run_scrublet_benchmark.tsv",
+        "monitoring/benchmarks/run_vaeda_benchmark.tsv",
+        "monitoring/benchmarks/run_py_scdblfinder_benchmark.tsv",
+        "monitoring/benchmarks/run_r_benchmark.tsv",
+
+
+# Converts the raw .rds datasets to the .h5ad format run_python_benchmark.py
+# reads. One R script call produces every .h5ad, so this is one rule with
+# many outputs rather than one rule per file.
+rule convert_datasets:
+    input:
+        rds=RDS_FILES,
+        script="benchmarking/datasets/convert_rds_to_h5ad.R",
+    output:
+        H5AD_FILES,
+    conda:
+        "envs/r_benchmark.yaml"
+    shell:
+        "cd benchmarking/datasets && $CONDA_PREFIX/bin/Rscript convert_rds_to_h5ad.R"
+
+
+rule run_benchmark_cpu:
+    input:
+        script="benchmarking/run_python_benchmark.py",
+        datasets=H5AD_FILES,
+    output:
+        csv="benchmarking/python_benchmark_metrics_CPU.csv",
+        percell="benchmarking/python_percell_scores_CPU.csv",
+    benchmark:
+        # Snakemake auto-fills this with wall time, max RSS, mean CPU load, etc.
+        "monitoring/benchmarks/run_benchmark_CPU.tsv"
+    shell:
+        "python {input.script} --seeds {SEEDS_ARG}"
+
+
+rule run_benchmark_gpu:
+    input:
+        script="benchmarking/run_python_benchmark.py",
+        datasets=H5AD_FILES,
+    output:
+        csv="benchmarking/python_benchmark_metrics_GPU.csv",
+        percell="benchmarking/python_percell_scores_GPU.csv",
+        gpu_log="monitoring/benchmarks/gpu_usage_GPU.csv",
+    benchmark:
+        "monitoring/benchmarks/run_benchmark_GPU.tsv"
+    params:
+        interval=1,
+    shell:
+        """
+        python monitoring/gpu_monitor.py {output.gpu_log} {params.interval} &
+        monitor_pid=$!
+        trap 'kill $monitor_pid 2>/dev/null' EXIT
+        python {input.script} --gpu --seeds {SEEDS_ARG}
+        """
+
+# Scrublet moved to run_scrublet_benchmark.py since it's
+# a Python package
+rule run_scrublet_benchmark:
+    input:
+        script="benchmarking/run_scrublet_benchmark.py",
+        datasets=H5AD_FILES,
+    output:
+        csv="benchmarking/scrublet_benchmark_metrics.csv",
+        percell="benchmarking/scrublet_percell_scores.csv",
+    benchmark:
+        "monitoring/benchmarks/run_scrublet_benchmark.tsv"
+    conda:
+        "envs/scrublet_pyscdbl.yaml"
+    shell:
+        "$CONDA_PREFIX/bin/python {input.script} --seeds {SEEDS_ARG}"
+
+
+# pyscdblfinder (https://github.com/omicverse/py-scDblFinder) is a
+# pure-Python port of the R scDblFinder algorithm, distinct from this
+# repo's own scDblFinderPy. Shares a pinned env with Scrublet, separate from
+# the scDblFinderPy env so that neither holds the other's versions back.
+rule run_py_scdblfinder_benchmark:
+    input:
+        script="benchmarking/run_py_scdblfinder_benchmark.py",
+        datasets=H5AD_FILES,
+    output:
+        csv="benchmarking/py_scdblfinder_benchmark_metrics.csv",
+        percell="benchmarking/py_scdblfinder_percell_scores.csv",
+    benchmark:
+        "monitoring/benchmarks/run_py_scdblfinder_benchmark.tsv"
+    conda:
+        "envs/scrublet_pyscdbl.yaml"
+    shell:
+        "$CONDA_PREFIX/bin/python {input.script} --seeds {SEEDS_ARG}"
+
+
+# vaeda pins very old deps (Python 3.8, TensorFlow 2.8) that conflict with
+# every other env here, so it gets its own.
+rule run_vaeda_benchmark:
+    input:
+        script="benchmarking/run_vaeda_benchmark.py",
+        datasets=H5AD_FILES,
+    output:
+        csv="benchmarking/vaeda_benchmark_metrics.csv",
+        percell="benchmarking/vaeda_percell_scores.csv",
+    benchmark:
+        "monitoring/benchmarks/run_vaeda_benchmark.tsv"
+    conda:
+        "envs/vaeda.yaml"
+    shell:
+        "$CONDA_PREFIX/bin/python {input.script} --seeds {SEEDS_ARG}"
+
+
+# Recomputes DoubletFinder (default) with its current version; carries over
+# every other R-native method from benchmark.results_R.rds's own last run
+# rather than any static paper-era file (the R script reads its own output
+# if present - marked update() below so Snakemake doesn't delete it first -
+# and starts from an empty baseline otherwise). The very first invocation
+# should therefore use --all so nothing is missing afterwards. Pass
+# --config rerun_methods=... to also rerun any of scDblFinder.clusters,
+# scDblFinder.random, bcds, cxds, hybrid, computeDoubletDensity - either a
+# comma-separated subset or "all", e.g.:
+#   snakemake --cores 1 --config rerun_methods=all
+#   snakemake --cores 1 --config rerun_methods=bcds,cxds
+rule run_r_benchmark:
+    input:
+        script="benchmarking/run_r_benchmark.R",
+        datasets=RDS_FILES,
+    output:
+        rds=update("benchmarking/benchmark.results_R.rds"),
+        percell_rds=update("benchmarking/benchmark.percell_scores_R.rds"),
+        percell_csv="benchmarking/benchmark_percell_scores_R.csv",
+    benchmark:
+        "monitoring/benchmarks/run_r_benchmark.tsv"
+    params:
+        methods_arg=lambda wc: (
+            "--all" if config.get("rerun_methods") == "all"
+            else config.get("rerun_methods", "")
+        ),
+    conda:
+        "envs/r_benchmark.yaml"
+    shell:
+        "cd benchmarking && $CONDA_PREFIX/bin/Rscript run_r_benchmark.R {params.methods_arg} --seeds {SEEDS_ARG}"
+
+
+rule plot:
+    input:
+        csv_cpu="benchmarking/python_benchmark_metrics_CPU.csv",
+        csv_gpu="benchmarking/python_benchmark_metrics_GPU.csv",
+        scrublet_csv="benchmarking/scrublet_benchmark_metrics.csv",
+        vaeda_csv="benchmarking/vaeda_benchmark_metrics.csv",
+        py_scdblfinder_csv="benchmarking/py_scdblfinder_benchmark_metrics.csv",
+        rds="benchmarking/benchmark.results_R.rds",
+        script="benchmarking/plot_benchmark.R",
+    output:
+        main="benchmarking/benchmark.pdf",
+        impl_comparison="benchmarking/benchmark_implementation_comparison.pdf",
+    conda:
+        "envs/r_benchmark.yaml"
+    shell:
+        "cd benchmarking && $CONDA_PREFIX/bin/Rscript plot_benchmark.R"
+
+
+# Addresses Pierre-Luc's second question: whether cell-wise averaging the
+# doublet score across the 3 seeds beats the average of the 3 seeds'
+# individual AUPRCs. Needs every method's per-cell scores, hence depends on
+# all the percell outputs above rather than just the summary metric CSVs.
+rule analyze_averaging_gain:
+    input:
+        r_percell="benchmarking/benchmark_percell_scores_R.csv",
+        py_cpu_percell="benchmarking/python_percell_scores_CPU.csv",
+        py_gpu_percell="benchmarking/python_percell_scores_GPU.csv",
+        scrublet_percell="benchmarking/scrublet_percell_scores.csv",
+        vaeda_percell="benchmarking/vaeda_percell_scores.csv",
+        py_scdblfinder_percell="benchmarking/py_scdblfinder_percell_scores.csv",
+        script="benchmarking/analyze_averaging_gain.R",
+    output:
+        csv="benchmarking/averaging_gain_summary.csv",
+        fig="benchmarking/benchmark_averaging_gain.pdf",
+    conda:
+        "envs/r_benchmark.yaml"
+    shell:
+        "cd benchmarking && $CONDA_PREFIX/bin/Rscript analyze_averaging_gain.R"
