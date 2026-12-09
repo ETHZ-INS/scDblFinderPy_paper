@@ -31,6 +31,9 @@ See a dry run (what would execute, without executing it):
 
 Every stochastic method is run once per seed (default 42,0,1); override with:
     snakemake --cores 1 --use-conda --config seeds=42,0,1
+
+No GPU? Skip the GPU scDblFinderPy run with:
+    snakemake --cores 1 --use-conda --config gpu=false
 """
 
 import glob
@@ -84,6 +87,16 @@ H5AD_FILES = [f.replace(".rds", ".h5ad") for f in RDS_FILES]
 SEEDS = [int(s) for s in str(config.get("seeds", "42,0,1")).split(",")]
 SEEDS_ARG = ",".join(str(s) for s in SEEDS)
 
+# The GPU scDblFinderPy run needs an NVIDIA GPU with the RAPIDS stack. On a
+# machine without one, pass --config gpu=false: the GPU run is skipped and the
+# figures and averaging analysis are built from the CPU results only.
+GPU = str(config.get("gpu", "true")).lower() in ("true", "1", "yes")
+GPU_OUTPUTS = [
+    "monitoring/benchmarks/run_benchmark_GPU.tsv",
+    "monitoring/benchmarks/gpu_usage_GPU.csv",
+] if GPU else []
+NO_GPU_FLAG = "" if GPU else "--no-gpu"
+
 
 rule all:
     input:
@@ -91,8 +104,7 @@ rule all:
         "benchmarking/figures/benchmark_implementation_comparison.pdf",
         "benchmarking/figures/benchmark_averaging_gain.pdf",
         "monitoring/benchmarks/run_benchmark_CPU.tsv",
-        "monitoring/benchmarks/run_benchmark_GPU.tsv",
-        "monitoring/benchmarks/gpu_usage_GPU.csv",
+        GPU_OUTPUTS,
         "monitoring/benchmarks/run_scrublet_benchmark.tsv",
         "monitoring/benchmarks/run_vaeda_benchmark.tsv",
         "monitoring/benchmarks/run_py_scdblfinder_benchmark.tsv",
@@ -236,7 +248,7 @@ rule run_r_benchmark:
 rule plot:
     input:
         csv_cpu="benchmarking/results/scDblFinderPy_benchmark_metrics_CPU.csv",
-        csv_gpu="benchmarking/results/scDblFinderPy_benchmark_metrics_GPU.csv",
+        csv_gpu=["benchmarking/results/scDblFinderPy_benchmark_metrics_GPU.csv"] if GPU else [],
         scrublet_csv="benchmarking/results/scrublet_benchmark_metrics.csv",
         vaeda_csv="benchmarking/results/vaeda_benchmark_metrics.csv",
         py_scdblfinder_csv="benchmarking/results/py_scdblfinder_benchmark_metrics.csv",
@@ -247,8 +259,10 @@ rule plot:
         impl_comparison="benchmarking/figures/benchmark_implementation_comparison.pdf",
     conda:
         "envs/r_benchmark.yaml"
+    params:
+        no_gpu=NO_GPU_FLAG,
     shell:
-        "cd benchmarking && $CONDA_PREFIX/bin/Rscript plot_benchmark.R"
+        "cd benchmarking && $CONDA_PREFIX/bin/Rscript plot_benchmark.R {params.no_gpu}"
 
 
 # Addresses Pierre-Luc's second question: whether cell-wise averaging the
@@ -259,7 +273,7 @@ rule analyze_averaging_gain:
     input:
         r_percell="benchmarking/percell_scores/benchmark_percell_scores_R.csv",
         py_cpu_percell="benchmarking/percell_scores/scDblFinderPy_percell_scores_CPU.csv",
-        py_gpu_percell="benchmarking/percell_scores/scDblFinderPy_percell_scores_GPU.csv",
+        py_gpu_percell=["benchmarking/percell_scores/scDblFinderPy_percell_scores_GPU.csv"] if GPU else [],
         scrublet_percell="benchmarking/percell_scores/scrublet_percell_scores.csv",
         vaeda_percell="benchmarking/percell_scores/vaeda_percell_scores.csv",
         py_scdblfinder_percell="benchmarking/percell_scores/py_scdblfinder_percell_scores.csv",
@@ -269,5 +283,7 @@ rule analyze_averaging_gain:
         fig="benchmarking/figures/benchmark_averaging_gain.pdf",
     conda:
         "envs/r_benchmark.yaml"
+    params:
+        no_gpu=NO_GPU_FLAG,
     shell:
-        "cd benchmarking && $CONDA_PREFIX/bin/Rscript analyze_averaging_gain.R"
+        "cd benchmarking && $CONDA_PREFIX/bin/Rscript analyze_averaging_gain.R {params.no_gpu}"

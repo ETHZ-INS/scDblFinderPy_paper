@@ -3,6 +3,24 @@ suppressMessages({
   library(reshape2)
 })
 
+# The GPU scDblFinderPy run is optional. Pass --no-gpu to leave its rows out,
+# e.g. on a machine without a GPU (Snakemake does this with --config gpu=false).
+# Without the flag, a missing GPU file is also skipped, with a warning.
+NO_GPU <- "--no-gpu" %in% commandArgs(trailingOnly=TRUE)
+read_gpu_csv <- function(path) {
+  if (NO_GPU) {
+    cat("--no-gpu given: leaving out the GPU scDblFinderPy results.\n")
+    return(NULL)
+  }
+  if (!file.exists(path)) {
+    cat("WARNING:", path, "not found: leaving out the GPU scDblFinderPy results.\n")
+    return(NULL)
+  }
+  d <- read.csv(path)
+  d$method <- paste0(d$method, " (GPU)")
+  d
+}
+
 # Addresses Pierre-Luc's question: "is the AUPRC calculated on the cell-wise
 # average score across the 3 seeds significantly better than the average
 # AUPRC of the 3 seeds separately?" - i.e. is there a real gain from running
@@ -16,8 +34,7 @@ r_pc <- read.csv("percell_scores/benchmark_percell_scores_R.csv")
 
 py_cpu_pc <- read.csv("percell_scores/scDblFinderPy_percell_scores_CPU.csv")
 py_cpu_pc$method <- paste0(py_cpu_pc$method, " (CPU)")
-py_gpu_pc <- read.csv("percell_scores/scDblFinderPy_percell_scores_GPU.csv")
-py_gpu_pc$method <- paste0(py_gpu_pc$method, " (GPU)")
+py_gpu_pc <- read_gpu_csv("percell_scores/scDblFinderPy_percell_scores_GPU.csv")
 
 scrublet_pc <- read.csv("percell_scores/scrublet_percell_scores.csv")
 vaeda_pc <- read.csv("percell_scores/vaeda_percell_scores.csv")

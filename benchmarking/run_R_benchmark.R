@@ -43,9 +43,9 @@ cat("Seeds:", paste(SEEDS, collapse=", "), "\n")
 # benchmark.results_R.rds is self-perpetuating: each run reads whatever it
 # last wrote (never any static original-paper file, which goes stale the
 # moment any method's package version moves on) and carries forward the
-# methods it isn't asked to recompute this time. The very first run should
-# pass --all so every method has a real, current value to carry forward;
-# otherwise the methods you skip simply won't be in the output yet.
+# methods it isn't asked to recompute this time. Any method missing from
+# either cache (e.g. on the very first run) is rerun automatically - see
+# is_cached() below.
 # benchmark.percell_scores_R.rds mirrors the same carry-over scheme, one row
 # per (dataset, method, seed, cell) - this is what lets a later analysis ask
 # whether cell-wise averaging the score across the 3 seeds beats the average
@@ -63,18 +63,14 @@ empty_percell <- data.frame(dataset=character(), method=character(), seed=intege
 
 load_cache <- function(path, empty, label) {
   if (!file.exists(path)) {
-    if (!setequal(methods_to_run, ALL_METHODS)) {
-      cat("WARNING:", path, "doesn't exist yet and you're not rerunning",
-          "every method (--all). The output will be missing rows for:",
-          paste(setdiff(ALL_METHODS, methods_to_run), collapse=", "), "\n")
-    }
+    cat(path, "doesn't exist yet: every method missing from it will be run.\n")
     return(empty)
   }
   cat("Loading previous", label, "from", path, "...\n")
   old <- readRDS(path)
   if (!"seed" %in% colnames(old)) {
     cat("WARNING:", path, "predates per-seed tracking (no 'seed' column) -",
-        "discarding it. Rerun with --all to repopulate every method.\n")
+        "discarding it; every method will be rerun.\n")
     return(empty)
   }
   old
@@ -82,6 +78,22 @@ load_cache <- function(path, empty, label) {
 
 old_results <- load_cache(result_file, empty_results, "R-package benchmark results")
 old_percell <- load_cache(percell_file, empty_percell, "per-cell doublet scores")
+
+# A method can only be carried forward if BOTH caches hold it for every
+# requested seed. On a fresh clone results/benchmark.results_R.rds is
+# checked in but percell_scores/ is not (too large for git), so without this
+# check the carried-forward methods would silently lack per-cell scores and
+# drop out of analyze_averaging_gain.R. Such methods are rerun instead.
+is_cached <- function(m) {
+  all(SEEDS %in% old_results$seed[old_results$method == m]) &&
+    all(SEEDS %in% old_percell$seed[old_percell$method == m])
+}
+not_cached <- Filter(Negate(is_cached), setdiff(ALL_METHODS, methods_to_run))
+if (length(not_cached) > 0) {
+  cat("Also rerunning (no cached metrics + per-cell scores for seeds",
+      paste(SEEDS, collapse=", "), "):", paste(not_cached, collapse=", "), "\n")
+  methods_to_run <- c(methods_to_run, not_cached)
+}
 
 # Chord is always dropped (unmaintained); Scrublet and Vaeda moved to
 # run_scrublet_benchmark.py/run_vaeda_benchmark.py (they're Python tools).

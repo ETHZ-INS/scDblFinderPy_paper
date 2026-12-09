@@ -3,17 +3,34 @@ library(viridisLite)
 library(reshape2)
 library(patchwork)
 
+# The GPU scDblFinderPy run is optional. Pass --no-gpu to leave its rows out,
+# e.g. on a machine without a GPU (Snakemake does this with --config gpu=false).
+# Without the flag, a missing GPU file is also skipped, with a warning.
+NO_GPU <- "--no-gpu" %in% commandArgs(trailingOnly=TRUE)
+read_gpu_csv <- function(path) {
+  if (NO_GPU) {
+    cat("--no-gpu given: leaving out the GPU scDblFinderPy results.\n")
+    return(NULL)
+  }
+  if (!file.exists(path)) {
+    cat("WARNING:", path, "not found: leaving out the GPU scDblFinderPy results.\n")
+    return(NULL)
+  }
+  d <- read.csv(path)
+  d$method <- paste0(d$method, " (GPU)")
+  d
+}
+
 cat("Loading R-package benchmark results...\n")
 e <- readRDS("results/benchmark.results_R.rds")
 
-cat("Loading Python package performance (CPU + GPU)...\n")
+cat("Loading Python package performance...\n")
 # Both CSVs use the same method names (scDblFinder.Py.clusters/.random), so
 # tag each with its device before combining - otherwise the CPU and GPU rows
 # for the same method would collide into a single row in the plot below.
 py_cpu_res <- read.csv("results/scDblFinderPy_benchmark_metrics_CPU.csv")
 py_cpu_res$method <- paste0(py_cpu_res$method, " (CPU)")
-py_gpu_res <- read.csv("results/scDblFinderPy_benchmark_metrics_GPU.csv")
-py_gpu_res$method <- paste0(py_gpu_res$method, " (GPU)")
+py_gpu_res <- read_gpu_csv("results/scDblFinderPy_benchmark_metrics_GPU.csv")
 
 scrublet_res <- read.csv("results/scrublet_benchmark_metrics.csv")
 vaeda_res <- read.csv("results/vaeda_benchmark_metrics.csv")
