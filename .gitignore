@@ -1,6 +1,7 @@
 benchmarking/datasets/*.rds
 benchmarking/datasets/*.h5ad
 benchmarking/percell_scores/
+benchmarking/datasets/*.zip
 __pycache__
 .snakemake
 monitoring/benchmarks/
