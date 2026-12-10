@@ -10,12 +10,12 @@ ALL_METHODS <- c("scDblFinder.clusters", "scDblFinder.random",
                   "bcds", "cxds", "hybrid", "computeDoubletDensity",
                   "DoubletFinder")
 
+# Every R method is run on every dataset for every seed, each time: results
+# are never carried over from an earlier run, so they always come from the
+# current package versions.
 # Args:
-#   Rscript run_R_benchmark.R                                  # DoubletFinder only, seeds 42,0,1 (default)
-#   Rscript run_R_benchmark.R --all                             # every method, seeds 42,0,1
-#   Rscript run_R_benchmark.R bcds,cxds,hybrid                  # comma-separated subset
-#   Rscript run_R_benchmark.R --all --seeds 42,0,1              # explicit seeds
-# --seeds (if present) is stripped out before the methods-selection arg is parsed.
+#   Rscript run_R_benchmark.R                     # seeds 42,0,1 (default)
+#   Rscript run_R_benchmark.R --seeds 42,0,1      # explicit seeds
 args <- commandArgs(trailingOnly=TRUE)
 seeds_idx <- which(args == "--seeds")
 if (length(seeds_idx) > 0) {
@@ -24,82 +24,19 @@ if (length(seeds_idx) > 0) {
 } else {
   SEEDS <- c(42L, 0L, 1L)
 }
-
-if (length(args) == 0) {
-  methods_to_run <- c("DoubletFinder")
-} else if (identical(args[1], "--all")) {
-  methods_to_run <- ALL_METHODS
-} else {
-  methods_to_run <- strsplit(args[1], ",")[[1]]
+if (length(args) > 0) {
+  stop("Unknown argument(s): ", paste(args, collapse=" "),
+       "\nOnly --seeds is accepted; every R method is always run.")
 }
-unknown <- setdiff(methods_to_run, ALL_METHODS)
-if (length(unknown) > 0) {
-  stop("Unknown method(s): ", paste(unknown, collapse=", "),
-       "\nValid methods: ", paste(ALL_METHODS, collapse=", "))
-}
-cat("Methods to (re)run:", paste(methods_to_run, collapse=", "), "\n")
+methods_to_run <- ALL_METHODS
+cat("Methods:", paste(methods_to_run, collapse=", "), "\n")
 cat("Seeds:", paste(SEEDS, collapse=", "), "\n")
 
-# benchmark.results_R.rds is self-perpetuating: each run reads whatever it
-# last wrote (never any static original-paper file, which goes stale the
-# moment any method's package version moves on) and carries forward the
-# methods it isn't asked to recompute this time. Any method missing from
-# either cache (e.g. on the very first run) is rerun automatically - see
-# is_cached() below.
-# benchmark.percell_scores_R.rds mirrors the same carry-over scheme, one row
-# per (dataset, method, seed, cell) - this is what lets a later analysis ask
-# whether cell-wise averaging the score across the 3 seeds beats the average
-# of the 3 seeds' individual AUPRCs (Pierre-Luc's question).
 dir.create("results", showWarnings=FALSE)
 dir.create("percell_scores", showWarnings=FALSE)
 result_file <- file.path("results", "benchmark.results_R.rds")
 percell_file <- file.path("percell_scores", "benchmark.percell_scores_R.rds")
 percell_csv <- file.path("percell_scores", "benchmark_percell_scores_R.csv")
-
-empty_results <- data.frame(dataset=character(), method=character(), seed=integer(),
-                             AUPRC=numeric(), AUROC=numeric(), elapsed=numeric())
-empty_percell <- data.frame(dataset=character(), method=character(), seed=integer(),
-                             cell=character(), score=numeric(), truth=integer())
-
-load_cache <- function(path, empty, label) {
-  if (!file.exists(path)) {
-    cat(path, "doesn't exist yet: every method missing from it will be run.\n")
-    return(empty)
-  }
-  cat("Loading previous", label, "from", path, "...\n")
-  old <- readRDS(path)
-  if (!"seed" %in% colnames(old)) {
-    cat("WARNING:", path, "predates per-seed tracking (no 'seed' column) -",
-        "discarding it; every method will be rerun.\n")
-    return(empty)
-  }
-  old
-}
-
-old_results <- load_cache(result_file, empty_results, "R-package benchmark results")
-old_percell <- load_cache(percell_file, empty_percell, "per-cell doublet scores")
-
-# A method can only be carried forward if BOTH caches hold it for every
-# requested seed. On a fresh clone results/benchmark.results_R.rds is
-# checked in but percell_scores/ is not (too large for git), so without this
-# check the carried-forward methods would silently lack per-cell scores and
-# drop out of analyze_averaging_gain.R. Such methods are rerun instead.
-is_cached <- function(m) {
-  all(SEEDS %in% old_results$seed[old_results$method == m]) &&
-    all(SEEDS %in% old_percell$seed[old_percell$method == m])
-}
-not_cached <- Filter(Negate(is_cached), setdiff(ALL_METHODS, methods_to_run))
-if (length(not_cached) > 0) {
-  cat("Also rerunning (no cached metrics + per-cell scores for seeds",
-      paste(SEEDS, collapse=", "), "):", paste(not_cached, collapse=", "), "\n")
-  methods_to_run <- c(methods_to_run, not_cached)
-}
-
-# Chord is always dropped (unmaintained); Scrublet and Vaeda moved to
-# run_scrublet_benchmark.py/run_vaeda_benchmark.py (they're Python tools).
-unchanged_methods <- setdiff(ALL_METHODS, methods_to_run)
-kept_results <- old_results[old_results$method %in% unchanged_methods, ]
-kept_percell <- old_percell[old_percell$method %in% unchanged_methods, ]
 
 rds_files <- list.files(file.path("datasets"), pattern="\\.rds$", full.names=TRUE)
 
@@ -237,8 +174,8 @@ for (f in rds_files) {
 new_results_rows <- do.call(rbind, new_results)
 new_percell_rows <- do.call(rbind, new_percell)
 
-e <- rbind(kept_results, new_results_rows)
-p <- rbind(kept_percell, new_percell_rows)
+e <- new_results_rows
+p <- new_percell_rows
 
 saveRDS(e, result_file)
 saveRDS(p, percell_file)

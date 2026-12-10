@@ -60,18 +60,6 @@ for var in ("NUMBA_NUM_THREADS", "TF_NUM_INTRAOP_THREADS", "TF_NUM_INTEROP_THREA
 # variables above, this only applies within this workflow's processes.
 os.environ["PYTHONNOUSERSITE"] = "1"
 
-# update() is injected as a builtin by Snakemake >=8 (marks an output as
-# "don't delete before running, the rule reads its own prior output"). On
-# older Snakemake (e.g. the system /usr/bin/snakemake 6.x some machines
-# still have on PATH) it's never injected and referencing it below raises
-# NameError before the DAG is even built. Fall back to a no-op so the
-# Snakefile still parses - on old Snakemake the R output just loses the
-# carry-over behaviour described in run_r_benchmark below instead of
-# crashing outright.
-if "update" not in dir():
-    def update(path):
-        return path
-
 # Without --use-conda, $CONDA_PREFIX in the rules below would point at
 # whatever env snakemake was launched from, so fail early instead.
 try:
@@ -223,36 +211,24 @@ rule run_vaeda_benchmark:
         "$CONDA_PREFIX/bin/python {input.script} --seeds {SEEDS_ARG}"
 
 
-# Recomputes DoubletFinder (default) with its current version; carries over
-# every other R-native method from benchmark.results_R.rds's own last run
-# rather than any static paper-era file (the R script reads its own output
-# if present - marked update() below so Snakemake doesn't delete it first -
-# and starts from an empty baseline otherwise). The very first invocation
-# should therefore use --all so nothing is missing afterwards. Pass
-# --config rerun_methods=... to also rerun any of scDblFinder.clusters,
-# scDblFinder.random, bcds, cxds, hybrid, computeDoubletDensity - either a
-# comma-separated subset or "all", e.g.:
-#   snakemake --cores 1 --config rerun_methods=all
-#   snakemake --cores 1 --config rerun_methods=bcds,cxds
+# Runs every R-native method (scDblFinder clusters/random, scds bcds/cxds/
+# hybrid, computeDoubletDensity, DoubletFinder) on every dataset and seed.
+# Nothing is carried over from an earlier run, so all of them always come
+# from the current package versions.
 rule run_r_benchmark:
     input:
         script="benchmarking/run_R_benchmark.R",
         datasets=RDS_FILES,
     output:
-        rds=update("benchmarking/results/benchmark.results_R.rds"),
-        percell_rds=update("benchmarking/percell_scores/benchmark.percell_scores_R.rds"),
+        rds="benchmarking/results/benchmark.results_R.rds",
+        percell_rds="benchmarking/percell_scores/benchmark.percell_scores_R.rds",
         percell_csv="benchmarking/percell_scores/benchmark_percell_scores_R.csv",
     benchmark:
         "monitoring/benchmarks/run_r_benchmark.tsv"
-    params:
-        methods_arg=lambda wc: (
-            "--all" if config.get("rerun_methods") == "all"
-            else config.get("rerun_methods", "")
-        ),
     conda:
         "envs/r_benchmark.yaml"
     shell:
-        "cd benchmarking && $CONDA_PREFIX/bin/Rscript run_R_benchmark.R {params.methods_arg} --seeds {SEEDS_ARG}"
+        "cd benchmarking && $CONDA_PREFIX/bin/Rscript run_R_benchmark.R --seeds {SEEDS_ARG}"
 
 
 rule plot:

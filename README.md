@@ -113,10 +113,8 @@ export PYTHONNOUSERSITE=1
 ```
 
 Each writes its metrics to `results/` and its per-cell scores to
-`percell_scores/`. `run_R_benchmark.R` reruns DoubletFinder and keeps the
-earlier results of the other R methods. It reruns any method whose metrics or
-per-cell scores are missing, as on a fresh clone. Pass `--all` to rerun every R
-method, or a subset such as `bcds,cxds`.
+`percell_scores/`. `run_R_benchmark.R` always runs every R method; nothing is
+carried over from an earlier run.
 
 #### 5. Make the figures
 
@@ -147,8 +145,8 @@ every `snakemake` command below.
 # 1. Clone this repository
 git clone https://github.com/ETHZ-INS/scDblFinderPy_paper.git
 
-# 2. Install Snakemake (>= 8) in an environment of your choice; every rule
-#    runs in its own pinned env, never in this one
+# 2. Install Snakemake (6 or newer) in an environment of your choice; every
+#    rule runs in its own pinned env, never in this one
 conda create -n snakemake -c conda-forge -c bioconda snakemake
 conda activate snakemake
 
@@ -159,14 +157,15 @@ unzip real_datasets.zip && rm real_datasets.zip
 cd ../..
 ```
 
-All commands are run from the repo root.
+All commands are run from the repo root. They work the same on every
+Snakemake version from 6 on (tested with 6.15.1 and 9.23.1).
 
 [↑ Back to contents](#reproducing-the-benchmark)
 
 #### First run
 
 ```bash
-snakemake --cores 1 --use-conda -s monitoring/Snakefile
+snakemake --cores 1 --use-conda --conda-frontend conda -s monitoring/Snakefile
 ```
 
 - The first run builds the conda environments, which takes a long time because
@@ -178,47 +177,63 @@ snakemake --cores 1 --use-conda -s monitoring/Snakefile
 - To change the seeds, add `--config seeds=1,2,3`. Several settings go in one
   `--config`, e.g. `--config gpu=false seeds=1,2,3`.
 - To see what would run without running it, add `-n`.
+- `--conda-frontend conda` builds the environments with conda. Snakemake < 8
+  uses mamba by default, which fails if mamba isn't installed properly.
 
 [↑ Back to contents](#reproducing-the-benchmark)
 
 #### Full rerun
 
-Snakemake only reruns a step when its inputs, code or environment change.
-scDblFinderPy is pinned to a GitHub commit in `monitoring/envs/scdblfinderpy_{cpu,gpu}.yaml`,
+Snakemake only reruns a step when something it depends on changed: on every
+version, an input file newer than its outputs; on Snakemake >= 8, also its
+code, parameters or environment file. scDblFinderPy is pinned to a GitHub commit in `monitoring/envs/scdblfinderpy_{cpu,gpu}.yaml`,
 so moving to a new version means updating that commit. To regenerate every
 result from scratch (the datasets are not converted again):
 
 ```bash
-snakemake --cores 1 --use-conda -s monitoring/Snakefile --rerun-incomplete \
-  --rerun-triggers mtime --config rerun_methods=all \
+snakemake --cores 1 --use-conda --conda-frontend conda -s monitoring/Snakefile \
+  --rerun-incomplete \
   --forcerun run_benchmark_cpu run_benchmark_gpu run_scrublet_benchmark \
-             run_py_scdblfinder_benchmark run_vaeda_benchmark run_r_benchmark
+             run_py_scdblfinder_benchmark run_vaeda_benchmark run_r_benchmark \
+  --allowed-rules run_benchmark_cpu run_benchmark_gpu run_scrublet_benchmark \
+             run_py_scdblfinder_benchmark run_vaeda_benchmark run_r_benchmark \
+             plot analyze_averaging_gain all
 ```
 
-The figures and the averaging analysis are then rebuilt automatically. Without
-a GPU, use `--config rerun_methods=all gpu=false` and remove `run_benchmark_gpu`
-from the list, because `--forcerun` runs any rule it names.
+The figures and the averaging analysis are then rebuilt automatically.
+`--allowed-rules` leaves out `convert_datasets`, so the datasets are never
+reconverted. Without a GPU, add `--config gpu=false` and remove
+`run_benchmark_gpu` from both lists, because `--forcerun` runs any rule it
+names.
 
 [↑ Back to contents](#reproducing-the-benchmark)
 
 #### Individual method rerun
 
-Force the rule for the method you want. The figures are rebuilt afterwards:
+Force the rule for the method you want, and allow only that rule plus the
+figure steps to run. The figures are rebuilt afterwards:
 
 ```bash
-snakemake --cores 1 --use-conda -s monitoring/Snakefile --rerun-triggers mtime --forcerun <rule>
+snakemake --cores 1 --use-conda --conda-frontend conda -s monitoring/Snakefile \
+  --forcerun <rule> --allowed-rules <rule> plot analyze_averaging_gain all
 ```
 
-`--rerun-triggers mtime` stops Snakemake from also rerunning every step whose
-environment file changed. Without it, a change to e.g. `r_benchmark.yaml`
-(which `convert_datasets` uses too) reconverts the datasets and so reruns
-every method. Several rules can be given at once, e.g. to rerun Scrublet,
-pyscdblfinder and every R method while keeping all other results:
+`--allowed-rules` stops Snakemake from also rerunning other steps it considers
+out of date: any step whose script is newer than its outputs, and on
+Snakemake >= 8 any step whose environment file changed. Without it, a change
+to e.g. `r_benchmark.yaml` (which `convert_datasets` uses too) reconverts the
+datasets and so reruns every method. Add `-n` first to check what will run:
+if `plot` and `analyze_averaging_gain` are missing from the list, a result
+they need doesn't exist yet (e.g. the GPU results without
+`--config gpu=false`), so add that method's rule to both lists.
+Several rules can be given at once, e.g. to rerun Scrublet, pyscdblfinder and
+the R methods while keeping all other results:
 
 ```bash
-snakemake --cores 1 --use-conda -s monitoring/Snakefile --rerun-triggers mtime \
-  --config rerun_methods=all \
-  --forcerun run_scrublet_benchmark run_py_scdblfinder_benchmark run_r_benchmark
+snakemake --cores 1 --use-conda --conda-frontend conda -s monitoring/Snakefile \
+  --forcerun run_scrublet_benchmark run_py_scdblfinder_benchmark run_r_benchmark \
+  --allowed-rules run_scrublet_benchmark run_py_scdblfinder_benchmark run_r_benchmark \
+                  plot analyze_averaging_gain all
 ```
 
 | Method | `<rule>` |
@@ -228,18 +243,12 @@ snakemake --cores 1 --use-conda -s monitoring/Snakefile --rerun-triggers mtime \
 | Scrublet | `run_scrublet_benchmark` |
 | pyscdblfinder | `run_py_scdblfinder_benchmark` |
 | Vaeda | `run_vaeda_benchmark` |
-| R-native methods | `run_r_benchmark` (see below) |
+| R-native methods | `run_r_benchmark` (all R methods together) |
 
-By default, `run_r_benchmark` reruns only DoubletFinder and keeps the earlier
-results of the other R methods. It reruns any method whose metrics or per-cell
-scores are missing. To choose
-which R methods to rerun, pass `rerun_methods`: either `all` or a
-comma-separated subset of `scDblFinder.clusters`, `scDblFinder.random`, `bcds`,
-`cxds`, `hybrid`, `computeDoubletDensity` and `DoubletFinder`.
-
-```bash
-snakemake --cores 1 --use-conda -s monitoring/Snakefile --rerun-triggers mtime --config rerun_methods=bcds,cxds --forcerun run_r_benchmark
-```
+`run_r_benchmark` always reruns all R methods (`scDblFinder.clusters`,
+`scDblFinder.random`, `bcds`, `cxds`, `hybrid`, `computeDoubletDensity` and
+`DoubletFinder`) together. Individual R methods can't be rerun on their own,
+because a change to one R package often affects several methods.
 
 [↑ Back to contents](#reproducing-the-benchmark)
 
@@ -262,11 +271,13 @@ snakemake --cores 1 --use-conda -s monitoring/Snakefile --rerun-triggers mtime -
 ##### Pinned environments
 
 Every method runs in its own isolated conda environment from
-`monitoring/envs/` in which every package version is pinned:
+`monitoring/envs/`. In the Python environments every package version is
+pinned. In the R environment, R, the compilers and every R package are pinned;
+the system libraries the R packages build against (`zlib`, `hdf5`, ...) are not:
 
 | Environment | Used by | Pinned |
 | --- | --- | --- |
-| `scdblfinderpy_cpu.yaml` | `run_scDblFinderPy_benchmark.py` (CPU run) | Python 3.14, pip only (no CUDA); `scDblFinderPy` at a fixed GitHub commit with the versions its `pyproject.toml` pins |
+| `scdblfinderpy_cpu.yaml` | `run_scDblFinderPy_benchmark.py` (CPU run) | Python 3.14, pip only, runs without a GPU; `scDblFinderPy` at a fixed GitHub commit with the versions its `pyproject.toml` pins |
 | `scdblfinderpy_gpu.yaml` | `run_scDblFinderPy_benchmark.py --gpu` (GPU run) | Python 3.14, RAPIDS 26.04, CUDA 13.1, `rapids-singlecell` 0.15.0, `xgboost` 3.2.0 (CUDA build); `scDblFinderPy` at the same commit |
 | `scrublet.yaml` | `run_scrublet_benchmark.py` | Python 3.13, `scanpy[scrublet]` 1.13.0 (Scrublet runs via `sc.pp.scrublet`) |
 | `pyscdblfinder.yaml` | `run_py_scdblfinder_benchmark.py` | Python 3.13, `pyscdblfinder` 0.3.2, `scanpy` 1.13.0 |
@@ -298,13 +309,19 @@ Every method runs in its own isolated conda environment from
   `defaults` channel. Either accept its terms (`conda tos accept ...`) or point
   it at conda-forge with
   `export CONDA_DEFAULT_CHANNELS=https://conda.anaconda.org/conda-forge`.
-- **`ModuleNotFoundError: No module named 'mamba'`.** The `mamba` on your
-  `PATH` is broken. Add `--conda-frontend conda` to the command.
-- **Snakemake wants to rerun everything** (reason: "Software environment
-  definition has changed"). An env file changed since the last run. Add
-  `--rerun-triggers mtime` and `--forcerun` the rules you want (see
-  [Individual method rerun](#individual-method-rerun)).
+- **`ModuleNotFoundError: No module named 'mamba'`.** Snakemake < 8 uses mamba
+  by default, and the `mamba` on your `PATH` is broken. Add
+  `--conda-frontend conda` to the command (the commands above already do).
+- **`unrecognized arguments: --rerun-triggers`.** That flag only exists in
+  Snakemake >= 7.8. The commands above don't need it: use `--allowed-rules`
+  as shown in [Individual method rerun](#individual-method-rerun).
+- **Snakemake wants to rerun everything** (e.g. reason: "Software environment
+  definition has changed"). An env file or script changed since the last run.
+  `--forcerun` the rules you want and limit what runs with `--allowed-rules`
+  (see [Individual method rerun](#individual-method-rerun)).
 - **"Run this workflow with --use-conda".** `--use-conda` is required, so that
-  no method silently runs in the wrong environment.
+  no method silently runs in the wrong environment. Snakemake < 8 can't check
+  for it, so there a forgotten `--use-conda` runs the methods in whatever
+  environment Snakemake was started from, without an error.
 
 [↑ Back to contents](#reproducing-the-benchmark)
