@@ -114,10 +114,29 @@ p2 <- ggplot(e, aes(elapsed, method)) + geom_col(fill="darkblue") + theme_minima
   scale_x_reverse(breaks=scales::breaks_pretty(n=3)) +
   labs(x="Total time (seconds)", y="Method")
 
-pp <- p2 + p1 + plot_layout(widths=c(1,5))
+# Rows are ordered by each method's mean AUPRC across datasets (metmax above),
+# so show that value right next to the rows to make the ranking explicit.
+# Same mean as metmax: seed-averaged AUPRC, averaged over the datasets the
+# method has a result for (aggregate() drops missing ones, like na.rm=TRUE).
+mean_auprc <- aggregate(AUPRC ~ method, data=e, FUN=mean)
+mean_auprc$text <- gsub("0\\.", ".", sprintf("%.3f", mean_auprc$AUPRC))
+
+p3 <- ggplot(mean_auprc, aes(AUPRC, method)) +
+  geom_col(fill="grey60", width=0.7) +
+  geom_text(aes(label=text), hjust=-0.15, size=3) +
+  scale_x_continuous(limits=c(0, max(mean_auprc$AUPRC) * 1.35),
+                     breaks=scales::breaks_pretty(n=3),
+                     expand=expansion(mult=c(0, 0))) +
+  labs(x="Mean AUPRC") + theme_minimal() +
+  theme(axis.text.y=element_blank(), axis.title.y=element_blank(),
+        axis.ticks.x=element_line(), panel.grid.major.y=element_blank(),
+        panel.grid.minor=element_blank(),
+        axis.text.x=element_text(angle=90, hjust=1, vjust=0.5))
+
+pp <- p2 + p1 + p3 + plot_layout(widths=c(1,5,1.2), guides="collect")
 
 dir.create("figures", showWarnings=FALSE)
-ggsave("figures/benchmark.pdf", pp, width=11, height=6, dpi=300)
+ggsave("figures/benchmark.pdf", pp, width=12.5, height=6, dpi=300)
 #ggsave("benchmark_AUPRC_fig.png", pp, width=12, height=6.5, dpi=300)
 cat("Main (seed-averaged) plot generated successfully!\n")
 
