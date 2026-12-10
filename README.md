@@ -24,7 +24,7 @@ scDblFinderPy_paper/
 └── monitoring/
     ├── Snakefile                         # automated pipeline
     ├── gpu_monitor.py                    # samples nvidia-smi during the GPU run
-    ├── envs/                             # pinned conda envs for every method except scDblFinderPy
+    ├── envs/                             # one pinned, isolated conda env per method
     └── benchmarks/                       # per-run resource usage
 ```
 
@@ -61,33 +61,30 @@ scDblFinderPy run is reproduced, and the figures show the CPU results only.
 
 ### Manual reproduction
 
-#### 1. Clone this repository and install scDblFinderPy
-
-Requires Python 3.12+.
+#### 1. Clone this repository
 
 ```bash
 git clone https://github.com/ETHZ-INS/scDblFinderPy_paper.git
-git clone https://github.com/ETHZ-INS/scDblFinderPy.git
-python3 -m venv scDblFinderPy/.venv
-source scDblFinderPy/.venv/bin/activate
-pip install --upgrade pip
-pip install ./scDblFinderPy
 ```
 
-For GPU runs, follow the RAPIDS setup in the package's
-[README](https://github.com/ETHZ-INS/scDblFinderPy#readme) instead.
+#### 2. Build the environments
 
-#### 2. Build the environments for the other methods
-
-The other methods each run in their own pinned conda environment
-(see [Pinned environments](#pinned-environments)). From the repo root:
+Every method, including scDblFinderPy (installed from a fixed GitHub commit),
+runs in its own pinned, isolated conda environment (see
+[Pinned environments](#pinned-environments)). `PYTHONNOUSERSITE=1` keeps
+packages in your `~/.local` out of the environments (the Snakemake pipeline
+sets it for you). From the repo root:
 
 ```bash
 cd scDblFinderPy_paper
-conda env create -p envs/r_benchmark      -f monitoring/envs/r_benchmark.yaml
+export PYTHONNOUSERSITE=1
+conda env create -p envs/r_benchmark       -f monitoring/envs/r_benchmark.yaml
 conda run -p envs/r_benchmark bash monitoring/envs/r_benchmark.post-deploy.sh   # compiles R packages: slow
-conda env create -p envs/scrublet_pyscdbl -f monitoring/envs/scrublet_pyscdbl.yaml
-conda env create -p envs/vaeda            -f monitoring/envs/vaeda.yaml
+conda env create -p envs/scdblfinderpy_cpu -f monitoring/envs/scdblfinderpy_cpu.yaml
+conda env create -p envs/scdblfinderpy_gpu -f monitoring/envs/scdblfinderpy_gpu.yaml   # GPU runs only
+conda env create -p envs/scrublet          -f monitoring/envs/scrublet.yaml
+conda env create -p envs/pyscdblfinder     -f monitoring/envs/pyscdblfinder.yaml
+conda env create -p envs/vaeda             -f monitoring/envs/vaeda.yaml
 conda run -p envs/vaeda bash monitoring/envs/vaeda.post-deploy.sh
 ```
 
@@ -106,9 +103,11 @@ cd ..
 From `benchmarking/`. Each script accepts `--seeds 1,2,3` to change the seeds.
 
 ```bash
-python run_scDblFinderPy_benchmark.py          # scDblFinderPy venv active; add --gpu for the GPU run
-../envs/scrublet_pyscdbl/bin/python run_scrublet_benchmark.py
-../envs/scrublet_pyscdbl/bin/python run_py_scdblfinder_benchmark.py
+export PYTHONNOUSERSITE=1
+../envs/scdblfinderpy_cpu/bin/python run_scDblFinderPy_benchmark.py
+../envs/scdblfinderpy_gpu/bin/python run_scDblFinderPy_benchmark.py --gpu   # GPU runs only
+../envs/scrublet/bin/python run_scrublet_benchmark.py
+../envs/pyscdblfinder/bin/python run_py_scdblfinder_benchmark.py
 ../envs/vaeda/bin/python run_vaeda_benchmark.py
 ../envs/r_benchmark/bin/Rscript run_R_benchmark.R
 ```
@@ -145,16 +144,13 @@ GPU with `nvidia-smi` on your `PATH`. Without one, add `--config gpu=false` to
 every `snakemake` command below.
 
 ```bash
-# 1. Clone both repositories and install scDblFinderPy (Python 3.12+; for GPU use the RAPIDS setup from its README)
+# 1. Clone this repository
 git clone https://github.com/ETHZ-INS/scDblFinderPy_paper.git
-git clone https://github.com/ETHZ-INS/scDblFinderPy.git
-python3 -m venv scDblFinderPy/.venv
-source scDblFinderPy/.venv/bin/activate
-pip install --upgrade pip
-pip install ./scDblFinderPy
 
-# 2. Install Snakemake (>= 8) into the same environment
-pip install snakemake
+# 2. Install Snakemake (>= 8) in an environment of your choice; every rule
+#    runs in its own pinned env, never in this one
+conda create -n snakemake -c conda-forge -c bioconda snakemake
+conda activate snakemake
 
 # 3. Download the datasets (Snakemake converts them to .h5ad itself)
 cd scDblFinderPy_paper/benchmarking/datasets
@@ -163,9 +159,7 @@ unzip real_datasets.zip && rm real_datasets.zip
 cd ../..
 ```
 
-The scDblFinderPy runs use the environment that is active when you call
-`snakemake`, so **keep the scDblFinderPy environment active** for every
-command below. All commands are run from the repo root.
+All commands are run from the repo root.
 
 [↑ Back to contents](#reproducing-the-benchmark)
 
@@ -189,14 +183,14 @@ snakemake --cores 1 --use-conda -s monitoring/Snakefile
 
 #### Full rerun
 
-Snakemake only reruns a step when its inputs, code or environment change. It
-does **not** notice changes to the `scDblFinderPy` package, which lives outside
-this repo. To regenerate every result from scratch (the datasets are not
-converted again):
+Snakemake only reruns a step when its inputs, code or environment change.
+scDblFinderPy is pinned to a GitHub commit in `monitoring/envs/scdblfinderpy_{cpu,gpu}.yaml`,
+so moving to a new version means updating that commit. To regenerate every
+result from scratch (the datasets are not converted again):
 
 ```bash
 snakemake --cores 1 --use-conda -s monitoring/Snakefile --rerun-incomplete \
-  --config rerun_methods=all \
+  --rerun-triggers mtime --config rerun_methods=all \
   --forcerun run_benchmark_cpu run_benchmark_gpu run_scrublet_benchmark \
              run_py_scdblfinder_benchmark run_vaeda_benchmark run_r_benchmark
 ```
@@ -212,7 +206,19 @@ from the list, because `--forcerun` runs any rule it names.
 Force the rule for the method you want. The figures are rebuilt afterwards:
 
 ```bash
-snakemake --cores 1 --use-conda -s monitoring/Snakefile --forcerun <rule>
+snakemake --cores 1 --use-conda -s monitoring/Snakefile --rerun-triggers mtime --forcerun <rule>
+```
+
+`--rerun-triggers mtime` stops Snakemake from also rerunning every step whose
+environment file changed. Without it, a change to e.g. `r_benchmark.yaml`
+(which `convert_datasets` uses too) reconverts the datasets and so reruns
+every method. Several rules can be given at once, e.g. to rerun Scrublet,
+pyscdblfinder and every R method while keeping all other results:
+
+```bash
+snakemake --cores 1 --use-conda -s monitoring/Snakefile --rerun-triggers mtime \
+  --config rerun_methods=all \
+  --forcerun run_scrublet_benchmark run_py_scdblfinder_benchmark run_r_benchmark
 ```
 
 | Method | `<rule>` |
@@ -232,7 +238,7 @@ comma-separated subset of `scDblFinder.clusters`, `scDblFinder.random`, `bcds`,
 `cxds`, `hybrid`, `computeDoubletDensity` and `DoubletFinder`.
 
 ```bash
-snakemake --cores 1 --use-conda -s monitoring/Snakefile --config rerun_methods=bcds,cxds --forcerun run_r_benchmark
+snakemake --cores 1 --use-conda -s monitoring/Snakefile --rerun-triggers mtime --config rerun_methods=bcds,cxds --forcerun run_r_benchmark
 ```
 
 [↑ Back to contents](#reproducing-the-benchmark)
@@ -255,17 +261,29 @@ snakemake --cores 1 --use-conda -s monitoring/Snakefile --config rerun_methods=b
 
 ##### Pinned environments
 
-Every method except scDblFinderPy runs in a conda environment from
+Every method runs in its own isolated conda environment from
 `monitoring/envs/` in which every package version is pinned:
 
 | Environment | Used by | Pinned |
 | --- | --- | --- |
-| `r_benchmark.yaml` + `r_benchmark.renv.lock` | `run_R_benchmark.R`, `plot_benchmark.R`, `analyze_averaging_gain.R`, `convert_rds_to_h5ad.R` | R 4.6.1; every R package via the renv lockfile (CRAN from a dated Posit snapshot, Bioconductor 3.23, `scDblFinder`/`DoubletFinder` at fixed GitHub commits) |
-| `scrublet_pyscdbl.yaml` | `run_scrublet_benchmark.py`, `run_py_scdblfinder_benchmark.py` | Python 3.13, `scanpy[scrublet]` 1.12.4, `pyscdblfinder` 0.3.0 |
+| `scdblfinderpy_cpu.yaml` | `run_scDblFinderPy_benchmark.py` (CPU run) | Python 3.14, pip only (no CUDA); `scDblFinderPy` at a fixed GitHub commit with the versions its `pyproject.toml` pins |
+| `scdblfinderpy_gpu.yaml` | `run_scDblFinderPy_benchmark.py --gpu` (GPU run) | Python 3.14, RAPIDS 26.04, CUDA 13.1, `rapids-singlecell` 0.15.0, `xgboost` 3.2.0 (CUDA build); `scDblFinderPy` at the same commit |
+| `scrublet.yaml` | `run_scrublet_benchmark.py` | Python 3.13, `scanpy[scrublet]` 1.13.0 (Scrublet runs via `sc.pp.scrublet`) |
+| `pyscdblfinder.yaml` | `run_py_scdblfinder_benchmark.py` | Python 3.13, `pyscdblfinder` 0.3.2, `scanpy` 1.13.0 |
 | `vaeda.yaml` | `run_vaeda_benchmark.py` | Python 3.8, TensorFlow 2.8, `vaeda` 0.0.30 (from TestPyPI, `--no-deps`) |
+| `r_benchmark.yaml` + `r_benchmark.renv.lock` | `run_R_benchmark.R`, `plot_benchmark.R`, `analyze_averaging_gain.R`, `convert_rds_to_h5ad.R` | R 4.6.2; every R package via the renv lockfile (CRAN from a dated Posit snapshot, Bioconductor 3.24, `scDblFinder`/`DoubletFinder` at fixed GitHub commits) |
 
+- The scDblFinderPy envs use the same package versions as the environment
+  scDblFinderPy was developed in. The GPU env uses only the `rapidsai` and
+  `conda-forge` channels, so it builds with conda's default strict channel
+  priority. Only the GPU env needs an NVIDIA GPU (driver supporting CUDA 13.x);
+  `--config gpu=false` skips it entirely.
+- The compared methods (Scrublet, pyscdblfinder, Vaeda and the R packages) are
+  at their latest releases.
 - `scDblFinder` comes from its GitHub `devel` branch (at a fixed commit) so that
   it matches the algorithm scDblFinderPy reimplements.
+- Python packages installed in your `~/.local` are kept out of every
+  environment (`PYTHONNOUSERSITE=1`; the Snakefile sets this for its own runs).
 - To move to newer R packages, edit the constants in
   `monitoring/envs/r_benchmark_make_lock.R`, regenerate the lockfile as its
   header describes, and update `LOCK_SHA256` in `r_benchmark.post-deploy.sh`.
@@ -282,6 +300,10 @@ Every method except scDblFinderPy runs in a conda environment from
   `export CONDA_DEFAULT_CHANNELS=https://conda.anaconda.org/conda-forge`.
 - **`ModuleNotFoundError: No module named 'mamba'`.** The `mamba` on your
   `PATH` is broken. Add `--conda-frontend conda` to the command.
+- **Snakemake wants to rerun everything** (reason: "Software environment
+  definition has changed"). An env file changed since the last run. Add
+  `--rerun-triggers mtime` and `--forcerun` the rules you want (see
+  [Individual method rerun](#individual-method-rerun)).
 - **"Run this workflow with --use-conda".** `--use-conda` is required, so that
   no method silently runs in the wrong environment.
 

@@ -11,11 +11,10 @@ Run everything (from either this directory or the repo root):
     snakemake --cores 1 --use-conda -s monitoring/Snakefile   # from repo root
     snakemake --cores 1 --use-conda                           # from monitoring/
 
-Every rule except the two scDblFinderPy ones runs in a pinned conda env
-defined under monitoring/envs/, which --use-conda builds automatically on
-first use. The scDblFinderPy rules (run_benchmark_cpu/gpu) instead use
-whichever environment is active when snakemake is invoked, since the GPU
-run needs a machine-specific RAPIDS install.
+Every rule runs in its own isolated, pinned conda env defined under
+monitoring/envs/ (one per method, plus separate CPU and GPU envs for
+scDblFinderPy), which --use-conda builds automatically on first use. Nothing
+depends on whichever environment snakemake is launched from.
 
 The conda rules call $CONDA_PREFIX/bin/python and $CONDA_PREFIX/bin/Rscript
 explicitly rather than relying on PATH: conda activation swaps the env's
@@ -54,6 +53,13 @@ workdir: str(Path(workflow.basedir).parent)
 for var in ("NUMBA_NUM_THREADS", "TF_NUM_INTRAOP_THREADS", "TF_NUM_INTEROP_THREADS"):
     os.environ[var] = "1"
 
+# Keep every env isolated from the user's ~/.local/lib/pythonX.Y: otherwise
+# pip (when Snakemake builds an env) treats packages found there as already
+# installed, and Python puts them ahead of the env's own at run time, e.g. an
+# editable scDblFinderPy install would shadow the pinned commit. Like the
+# variables above, this only applies within this workflow's processes.
+os.environ["PYTHONNOUSERSITE"] = "1"
+
 # update() is injected as a builtin by Snakemake >=8 (marks an output as
 # "don't delete before running, the rule reads its own prior output"). On
 # older Snakemake (e.g. the system /usr/bin/snakemake 6.x some machines
@@ -75,8 +81,8 @@ except ImportError:  # Snakemake <8
 else:
     if DeploymentMethod.CONDA not in workflow.deployment_settings.deployment_method:
         raise WorkflowError(
-            "Run this workflow with --use-conda: every rule except the "
-            "scDblFinderPy ones runs in a pinned env from monitoring/envs/."
+            "Run this workflow with --use-conda: every rule runs in its "
+            "own pinned env from monitoring/envs/."
         )
 
 RDS_FILES = glob.glob("benchmarking/datasets/*.rds")
@@ -136,8 +142,10 @@ rule run_benchmark_cpu:
     benchmark:
         # Snakemake auto-fills this with wall time, max RSS, mean CPU load, etc.
         "monitoring/benchmarks/run_benchmark_CPU.tsv"
+    conda:
+        "envs/scdblfinderpy_cpu.yaml"
     shell:
-        "python {input.script} --seeds {SEEDS_ARG}"
+        "$CONDA_PREFIX/bin/python {input.script} --seeds {SEEDS_ARG}"
 
 
 rule run_benchmark_gpu:
@@ -152,12 +160,14 @@ rule run_benchmark_gpu:
         "monitoring/benchmarks/run_benchmark_GPU.tsv"
     params:
         interval=1,
+    conda:
+        "envs/scdblfinderpy_gpu.yaml"
     shell:
         """
-        python monitoring/gpu_monitor.py {output.gpu_log} {params.interval} &
+        $CONDA_PREFIX/bin/python monitoring/gpu_monitor.py {output.gpu_log} {params.interval} &
         monitor_pid=$!
         trap 'kill $monitor_pid 2>/dev/null' EXIT
-        python {input.script} --gpu --seeds {SEEDS_ARG}
+        $CONDA_PREFIX/bin/python {input.script} --gpu --seeds {SEEDS_ARG}
         """
 
 # Scrublet moved to run_scrublet_benchmark.py since it's
@@ -172,15 +182,15 @@ rule run_scrublet_benchmark:
     benchmark:
         "monitoring/benchmarks/run_scrublet_benchmark.tsv"
     conda:
-        "envs/scrublet_pyscdbl.yaml"
+        "envs/scrublet.yaml"
     shell:
         "$CONDA_PREFIX/bin/python {input.script} --seeds {SEEDS_ARG}"
 
 
 # pyscdblfinder (https://github.com/omicverse/py-scDblFinder) is a
 # pure-Python port of the R scDblFinder algorithm, distinct from this
-# repo's own scDblFinderPy. Shares a pinned env with Scrublet, separate from
-# the scDblFinderPy env so that neither holds the other's versions back.
+# repo's own scDblFinderPy. Has its own pinned env, separate from Scrublet's
+# and scDblFinderPy's, so that none holds another's versions back.
 rule run_py_scdblfinder_benchmark:
     input:
         script="benchmarking/run_py_scdblfinder_benchmark.py",
@@ -191,7 +201,7 @@ rule run_py_scdblfinder_benchmark:
     benchmark:
         "monitoring/benchmarks/run_py_scdblfinder_benchmark.tsv"
     conda:
-        "envs/scrublet_pyscdbl.yaml"
+        "envs/pyscdblfinder.yaml"
     shell:
         "$CONDA_PREFIX/bin/python {input.script} --seeds {SEEDS_ARG}"
 

@@ -12,7 +12,7 @@ set -euo pipefail
 
 LOCK_SHA256=23dac169b498048f09424c44b6a321a3433c2f4e27c77adc8d8e0b3f6bc0a448
 RENV_VERSION=1.3.1
-CRAN_SNAPSHOT=https://packagemanager.posit.co/cran/2026-10-23
+CRAN_SNAPSHOT=https://packagemanager.posit.co/cran/2026-12-09
 
 # Snakemake runs this from the workflow's workdir (the repo root).
 lockfile=monitoring/envs/r_benchmark.renv.lock
@@ -22,7 +22,8 @@ echo "${LOCK_SHA256}  ${lockfile}" | sha256sum --check --quiet
 # the gcc r-base was built with) come first, whatever else is on PATH.
 export PATH="$CONDA_PREFIX/bin:$PATH"
 
-lib=$("$CONDA_PREFIX/bin/Rscript" -e 'cat(.libPaths()[1])')
+# The env's own library (.Library), never a personal R library.
+lib=$("$CONDA_PREFIX/bin/Rscript" -e 'cat(.Library)')
 # The renv cache would share compiled packages between envs, but they link
 # against whichever env built them - so build everything inside this env.
 export RENV_CONFIG_CACHE_ENABLED=FALSE

@@ -11,13 +11,13 @@ channels:
   - conda-forge
   - nodefaults
 dependencies:
-  - r-base=4.6.1
+  - r-base=4.6.2
   # Must match the gcc r-base itself was built with: R 4.6's Makeconf
   # passes -std=gnu23, which the older gcc the generic c-compiler
   # metapackage may resolve to doesn't understand.
-  - gcc_linux-64=14.3.0
-  - gxx_linux-64=14.3.0
-  - gfortran_linux-64=14.3.0
+  - gcc_linux-64=15.3.0
+  - gxx_linux-64=15.3.0
+  - gfortran_linux-64=15.3.0
   - make
   - cmake
   - pkg-config

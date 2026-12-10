@@ -10,13 +10,13 @@
 # Bioconductor ones from a fixed release, so rerunning this script later
 # resolves to the same versions unless the constants below are changed.
 
-CRAN_SNAPSHOT <- "https://packagemanager.posit.co/cran/2026-10-23"
-BIOC_VERSION <- "3.23"
+CRAN_SNAPSHOT <- "https://packagemanager.posit.co/cran/2026-12-09"
+BIOC_VERSION <- "3.24"
 # Latest commits at the time of the benchmark rerun; scDblFinder is taken
 # from its devel branch rather than the Bioconductor release so that it
 # matches the algorithm scDblFinderPy reimplements (e.g. dbr decay).
 GITHUB_PKGS <- c(
-  "plger/scDblFinder@1a0831bd096dad402af8c3b3e4d6e472b88ffab8",
+  "plger/scDblFinder@c5a8abb561a28b52d0361c19e46d03523df10db9",
   "chris-mcginnis-ucsf/DoubletFinder@1b244d8f0d54b4b1cb4365639931bbb16f01e1cd"
 )
 # Every package the benchmarking/ R scripts load, plus BiocManager (which
@@ -30,7 +30,7 @@ TOP_LEVEL_PKGS <- c(
 
 lockfile <- file.path(dirname(sub("^--file=", "",
   grep("^--file=", commandArgs(FALSE), value=TRUE))), "r_benchmark.renv.lock")
-lib <- .libPaths()[1]
+lib <- .Library  # the env's own library, never a personal R library
 
 options(repos=c(CRAN=CRAN_SNAPSHOT), Ncpus=16)
 install.packages(c("BiocManager", "remotes", "renv"), lib=lib)
