@@ -6,6 +6,12 @@ import os
 import glob
 from sklearn.metrics import roc_auc_score, precision_recall_curve, auc
 
+# scanpy 1.13 raised the default n_jobs from 1 to 4, which pynndescent (used by
+# sc.pp.scrublet for the kNN graph) passes to numba.set_num_threads. With
+# NUMBA_NUM_THREADS=1 (set by the Snakefile for single-core benchmarking) that
+# raises "The number of threads must be between 1 and 1", so pin it to 1.
+sc.settings.n_jobs = 1
+
 
 def parse_seeds(argv, default="42,0,1"):
     if '--seeds' in argv:
