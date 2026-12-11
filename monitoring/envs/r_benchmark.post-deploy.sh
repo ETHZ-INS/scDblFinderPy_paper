@@ -10,7 +10,7 @@
 # fails loudly until it is).
 set -euo pipefail
 
-LOCK_SHA256=23dac169b498048f09424c44b6a321a3433c2f4e27c77adc8d8e0b3f6bc0a448
+LOCK_SHA256=c14f1f39ff8a8c2e3885d671d9ac0114ba146e8775a27ce94e6577529e906738
 RENV_VERSION=1.3.1
 CRAN_SNAPSHOT=https://packagemanager.posit.co/cran/2026-12-09
 

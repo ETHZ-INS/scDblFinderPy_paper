@@ -29,6 +29,9 @@ dependencies:
   - libcurl
   - openssl
   - libxml2
+  # Headers and the libxml2.so link (needed to build igraph); conda-forge
+  # ships them separately from the libxml2 runtime.
+  - libxml2-devel
   - glpk
   - gmp
   - fftw
