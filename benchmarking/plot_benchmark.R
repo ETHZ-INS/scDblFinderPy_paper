@@ -108,11 +108,44 @@ p1 <- ggplot(e, aes(dataset, method)) +
                                  colour=ifelse(levels(e$method) %in% scdbl.methods,"black","grey30")),
         axis.title.y=element_blank(), panel.grid=element_blank())
 
-p2 <- ggplot(e, aes(elapsed, method)) + geom_col(fill="darkblue") + theme_minimal() +
+# Running time per method: mean over datasets of the seed-averaged time, with
+# error bars of +/- 1 SD across datasets (clipped at 0). (A plain geom_col on
+# e would stack, i.e. sum, the datasets.)
+time_summary <- do.call(rbind, lapply(split(e, e$method, drop=TRUE), function(d) {
+  data.frame(method=d$method[1], mean=mean(d$elapsed), sd=sd(d$elapsed))
+}))
+time_summary$method <- factor(time_summary$method, levels=levels(e$method))
+
+p2 <- ggplot(time_summary, aes(mean, method)) +
+  geom_col(fill="darkblue", width=0.7) +
+  geom_errorbar(aes(xmin=pmax(mean - sd, 0), xmax=mean + sd), width=0.3, colour="grey30") +
+  theme_minimal() +
   theme(axis.text.y=element_blank(), axis.ticks.x=element_line(), panel.grid.minor = element_blank(),
         axis.text.x=element_text(angle=90, hjust=1, vjust=0.5)) +
   scale_x_reverse(breaks=scales::breaks_pretty(n=3)) +
-  labs(x="Total time (seconds)", y="Method")
+  labs(x="Mean time per dataset (s)", y="Method")
+
+# Number of cells per dataset, from the per-cell scores (one row per cell per
+# method/seed; Scrublet's file is used only because it is the smallest).
+percell <- data.table::fread("percell_scores/scrublet_percell_scores.csv",
+                             select=c("dataset", "seed", "cell"))
+ncells <- percell[, .(n_cells=data.table::uniqueN(cell)), by=dataset]
+ncells <- as.data.frame(ncells)
+rm(percell)
+ncells <- ncells[ncells$dataset %in% levels(e$dataset), ]
+ncells$dataset <- factor(ncells$dataset, levels=levels(e$dataset))
+ncells$label <- ifelse(ncells$n_cells >= 1000,
+                       paste0(formatC(ncells$n_cells / 1000, format="f", digits=1), "k"),
+                       as.character(ncells$n_cells))
+
+p_cells <- ggplot(ncells, aes(dataset, n_cells)) +
+  geom_col(fill="grey60", width=0.7) +
+  geom_text(aes(label=label), vjust=-0.4, size=2.8) +
+  scale_y_continuous(expand=expansion(mult=c(0, 0.25)), breaks=scales::breaks_pretty(n=3)) +
+  scale_x_discrete(drop=FALSE) +
+  labs(y="Cells") + theme_minimal() +
+  theme(axis.text.x=element_blank(), axis.title.x=element_blank(),
+        panel.grid.major.x=element_blank(), panel.grid.minor=element_blank())
 
 # Rows are ordered by each method's mean AUPRC across datasets (metmax above),
 # so show that value right next to the rows to make the ranking explicit.
@@ -133,10 +166,34 @@ p3 <- ggplot(mean_auprc, aes(AUPRC, method)) +
         panel.grid.minor=element_blank(),
         axis.text.x=element_text(angle=90, hjust=1, vjust=0.5))
 
-pp <- p2 + p1 + p3 + plot_layout(widths=c(1,5,1.2), guides="collect")
+# Running time vs. dataset size: one point per (method, dataset), seed-averaged
+# time; points of a method joined by a line. Both axes on log10 scale since
+# cells and times each span orders of magnitude.
+scatter_df <- merge(e[, c("dataset", "method", "elapsed")], ncells[, c("dataset", "n_cells")], by="dataset")
+scatter_df <- scatter_df[order(scatter_df$method, scatter_df$n_cells), ]
+method_shapes <- rep(c(16, 17, 15, 18, 1, 2, 0, 5, 3, 4, 8, 6, 7, 9, 10, 12),
+                     length.out=nlevels(e$method))
+
+p_scatter <- ggplot(scatter_df, aes(n_cells, elapsed, colour=method, shape=method, group=method)) +
+  geom_line(alpha=0.6) +
+  geom_point(size=2.3) +
+  scale_x_log10(labels=scales::label_comma()) +
+  scale_y_log10(labels=scales::label_comma()) +
+  scale_shape_manual(values=method_shapes) +
+  labs(x="Number of cells", y="Running time (s)", colour="Method", shape="Method") +
+  guides(colour=guide_legend(reverse=TRUE), shape=guide_legend(reverse=TRUE)) +
+  theme_minimal() +
+  theme(panel.grid.minor=element_blank(), legend.position="right")
+
+top <- (plot_spacer() + p_cells + plot_spacer() +
+        p2 + p1 + p3) +
+  plot_layout(ncol=3, widths=c(1,5,1.2), heights=c(1,5), guides="collect")
+pp <- wrap_elements(full=top) / p_scatter +
+  plot_layout(heights=c(7, 4)) +
+  plot_annotation(tag_levels=list(c("A", "B")))
 
 dir.create("figures", showWarnings=FALSE)
-ggsave("figures/benchmark.pdf", pp, width=12.5, height=6, dpi=300)
+ggsave("figures/benchmark.pdf", pp, width=12.5, height=11.5, dpi=300)
 #ggsave("benchmark_AUPRC_fig.png", pp, width=12, height=6.5, dpi=300)
 cat("Main (seed-averaged) plot generated successfully!\n")
 

@@ -239,6 +239,8 @@ rule plot:
         vaeda_csv="benchmarking/results/vaeda_benchmark_metrics.csv",
         py_scdblfinder_csv="benchmarking/results/py_scdblfinder_benchmark_metrics.csv",
         rds="benchmarking/results/benchmark.results_R.rds",
+        # cell counts per dataset for the top barplot / time-vs-cells scatter
+        scrublet_percell="benchmarking/percell_scores/scrublet_percell_scores.csv",
         script="benchmarking/plot_benchmark.R",
     output:
         main="benchmarking/figures/benchmark.pdf",
