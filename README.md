@@ -17,7 +17,7 @@ scDblFinderPy_paper/
 │   ├── run_R_benchmark.R                 # R-native methods (scDblFinder, scds, DoubletFinder, ...)
 │   ├── plot_benchmark.R                  # comparison figures
 │   ├── analyze_averaging_gain.R          # checks if averaging scores across seeds helps
-│   ├── significance_tests/
+│   ├── significance_tests/               # scDblFinderPy vs pyscdblfinder: binomial + paired Wilcoxon on AUPRC
 │   ├── results/                          # per-method AUPRC, AUROC and runtime
 │   ├── percell_scores/                   # per-cell doublet scores 
 │   └── figures/                          # paper figures
@@ -121,9 +121,10 @@ carried over from an earlier run.
 ```bash
 ../envs/r_benchmark/bin/Rscript plot_benchmark.R           # figures/benchmark.pdf, figures/benchmark_implementation_comparison.pdf
 ../envs/r_benchmark/bin/Rscript analyze_averaging_gain.R   # figures/benchmark_averaging_gain.pdf, results/averaging_gain_summary.csv
+../envs/r_benchmark/bin/Rscript significance_tests/compare_python_implementations.R   # significance_tests/significance_*.{csv,txt}
 ```
 
-If you skipped the GPU run, add `--no-gpu` to both commands. Otherwise
+If you skipped the GPU run, add `--no-gpu` to all three commands. Otherwise
 `plot_benchmark.R` would include the GPU results committed with the paper next
 to your own CPU results. See [Outputs](#outputs) for what each file contains.
 
@@ -261,6 +262,7 @@ because a change to one R package often affects several methods.
 | `figures/benchmark.pdf` | main comparison figure; each method is averaged over its 3 seeds and scDblFinderPy CPU and GPU are shown as separate rows (GPU only if it was run) |
 | `figures/benchmark_implementation_comparison.pdf` | scDblFinderPy (CPU/GPU) vs. `pyscdblfinder`, compared seed by seed |
 | `figures/benchmark_averaging_gain.pdf`, `results/averaging_gain_summary.csv` | AUPRC of the cell-wise mean score across seeds vs. the mean of the per-seed AUPRCs |
+| `significance_tests/significance_report.txt`, `significance_results.csv`, `significance_per_dataset.csv` | scDblFinderPy random mode (CPU and GPU, tested separately) vs. `pyscdblfinder` on seed-averaged AUPRC across the 16 datasets: two-sided binomial sign test on dataset wins and paired Wilcoxon signed-rank test |
 | `monitoring/benchmarks/*.tsv` | Snakemake resource profile per run (wall time, max RSS, mean CPU load, I/O) |
 | `monitoring/benchmarks/gpu_usage_GPU.csv` | GPU utilization and memory, sampled every second during the GPU run (GPU runs only) |
 

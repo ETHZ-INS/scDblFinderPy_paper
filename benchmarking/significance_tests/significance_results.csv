@@ -1,0 +1,7 @@
+"comparison","test","unit","n","statistic_name","statistic","estimate","conf_low","conf_high","p_value","exact","significant_0.05"
+"scDblFinderPy_CPU_vs_pyscdblfinder","binomial_sign_test","dataset (seed-averaged)",16,"wins_scDblFinderPy",9,0.5625,0.298776899083177,0.802465859467332,0.803619384765625,TRUE,FALSE
+"scDblFinderPy_CPU_vs_pyscdblfinder","wilcoxon_signed_rank_paired","dataset (seed-averaged)",16,"V",73,0.000448704209401136,-0.0055061169928482,0.00372153270722342,0.820892333984375,TRUE,FALSE
+"scDblFinderPy_CPU_vs_pyscdblfinder","wilcoxon_signed_rank_paired_per_seed_SENSITIVITY","(dataset, seed) pair",48,"V",625,0.000807141600603037,-0.00429982354922934,0.00434584974086187,0.710612857016976,TRUE,FALSE
+"scDblFinderPy_GPU_vs_pyscdblfinder","binomial_sign_test","dataset (seed-averaged)",16,"wins_scDblFinderPy",10,0.625,0.354346094302078,0.848016324918878,0.454498291015625,TRUE,FALSE
+"scDblFinderPy_GPU_vs_pyscdblfinder","wilcoxon_signed_rank_paired","dataset (seed-averaged)",16,"V",78,0.00148809214467732,-0.00665958522783355,0.0048106552508443,0.632171630859375,TRUE,FALSE
+"scDblFinderPy_GPU_vs_pyscdblfinder","wilcoxon_signed_rank_paired_per_seed_SENSITIVITY","(dataset, seed) pair",48,"V",641,0.00103458306928871,-0.00395477695351415,0.00406452639448535,0.593396380308896,TRUE,FALSE
