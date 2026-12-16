@@ -59,4 +59,4 @@ dependencies:
       - umap-learn==0.5.12
       - xgboost==3.2.0
       - zarr==3.2.1
-      - "scDblFinderPy @ git+https://github.com/ETHZ-INS/pyscDblFinder.git@65c772cc6fcaba07e511d5e55bc943119e0ea636"
+      - "scDblFinderPy @ git+https://github.com/ETHZ-INS/pyscDblFinder.git@ead6d443af4a685f589a21ee40851838a16f84a6"
